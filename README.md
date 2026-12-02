@@ -108,9 +108,6 @@ A DeFi-inspired use case demonstrating conditional proof requirements:
 
 | Route | Method | Purpose |
 |-------|--------|---------|
-| `/api/callback` | POST, GET | Receives proof callbacks from relay server; broadcasts to SSE clients |
-| `/api/events` | GET | Server-Sent Events (SSE) endpoint for real-time proof delivery |
-| `/api/results/[requestId]` | GET | Retrieves stored proof result by request ID |
 | `/api/proxy/[...path]` | All | Proxies requests to backend API (`API_URL` environment variable) |
 | `/api/demo/config` | GET | Returns demo configuration (client ID, API key, dashboard URL) |
 
@@ -130,16 +127,12 @@ proofport-app-demo/
 │   │   ├── layout.tsx          # ZKPSwap layout
 │   │   └── page.tsx            # ZKPSwap page
 │   └── api/
-│       ├── callback/route.ts   # Proof callback handler + SSE broadcaster
-│       ├── events/route.ts     # SSE endpoint for real-time updates
-│       ├── results/[requestId]/route.ts   # Result lookup by request ID
 │       ├── proxy/[...path]/route.ts       # API proxy middleware
 │       ├── relay/[...path]/route.ts       # Relay proxy middleware
 │       └── demo/config/route.ts           # Configuration endpoint
 ├── lib/
 │   ├── sdk.ts                  # SDK initialization helper (environment detection)
 │   ├── env.ts                  # Server-side environment variable getters
-│   └── callback-store.ts       # In-memory result store and SSE management
 ├── public/
 │   ├── favicon.ico
 │   ├── favicon.png

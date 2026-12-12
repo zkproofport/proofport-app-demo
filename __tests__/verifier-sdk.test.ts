@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ALL_CIRCUIT_IDS, getPinnedVariantVerifier, getPinnedVerifier, HUMAN_PASSPORT_SCORE_PUBLIC_INPUT_COUNT, type ProofResponse } from '@zkproofport-app/sdk';
 import { COINBASE_ATTESTATION_PUBLIC_INPUT_COUNT, computeSignalHash, OPRF_PUBLIC_INPUT_LAYOUTS, reduceOprfName } from '@zkproofport-app/core';
-import { TESTNET_OPRF_KEY_HASH } from './fixtures/giwa';
+import { stagingOprfKeyHash } from './fixtures/giwa';
 import { proofHex } from './fixtures/card-proofs';
 import { getAddress, getBytes, keccak256 } from 'ethers';
 import { DEMO_OPRF_DOMAIN } from '../lib/oprf';
@@ -33,7 +33,7 @@ function inputsFor(circuit: string, count: number): string[] {
   const layout = known(circuit) ? (OPRF_PUBLIC_INPUT_LAYOUTS as Record<string, { keyHash: number; domain: number; scope: number; nullifier: number } | null>)[circuit] : null;
   if (!layout) return inputs;
   getBytes(computeSignalHash({ scope: REQUEST.scope, circuitId: circuit, requestId: REQUEST.requestId })).forEach((byte, index) => { inputs[index] = field(byte); });
-  inputs[layout.keyHash] = TESTNET_OPRF_KEY_HASH;
+  inputs[layout.keyHash] = stagingOprfKeyHash(circuit);
   inputs[layout.domain] = reduceOprfName(REQUEST.oprfDomain);
   inputs[layout.scope] = reduceOprfName(REQUEST.scope);
   inputs[layout.nullifier] = field(7);

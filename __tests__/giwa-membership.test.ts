@@ -4,7 +4,7 @@ import { prepareGiwaMembershipProof } from '../lib/giwa-membership';
 import { reduceOprfName } from '@zkproofport-app/core';
 import {
   DEMO_DOMAIN, DEMO_DOMAIN_FIELD, depositAction, GIWA_ATTESTED_AT_INDEX, GIWA_OPRF, GIWA_RETIRED_VERIFIER, giwaResult, GIWA_TEST_VERIFIER,
-  GIWA_TEST_VERIFIERS, giwaFields, packageProofHex, TEST_ATTESTED_AT, TESTNET_OPRF_KEY_HASH, ZERO_WORD,
+  GIWA_TEST_VERIFIERS, giwaFields, packageProofHex, TEST_ATTESTED_AT, GIWA_OPRF_KEY_HASH, ZERO_WORD,
 } from './fixtures/giwa';
 
 const requestId = 'current-request';
@@ -113,7 +113,7 @@ describe('GIWA membership proof policy', () => {
 describe('GIWA proof carries the pinned OPRF key and the requested domain', () => {
   it('accepts the testnet key hash and the demo domain', () => {
     const response = giwaResult(scope);
-    expect(response.publicInputs![GIWA_OPRF.keyHash]).toBe(TESTNET_OPRF_KEY_HASH);
+    expect(response.publicInputs![GIWA_OPRF.keyHash]).toBe(GIWA_OPRF_KEY_HASH);
     expect(response.publicInputs![GIWA_OPRF.domain]).toBe(DEMO_DOMAIN_FIELD);
     expect(reduceOprfName(DEMO_DOMAIN)).toBe(DEMO_DOMAIN_FIELD);
     expect(prepareGiwaMembershipProof(response, requestId, scope, domain).publicInputs).toEqual(response.publicInputs);
@@ -121,7 +121,7 @@ describe('GIWA proof carries the pinned OPRF key and the requested domain', () =
 
   it.each([
     ['zero', '0x' + '0'.repeat(64)],
-    ['one bit off', '0x039ecd4ea1875bb5c7f7a1bfae692cab271e3f3f25df4e5ab691fcb17586e6d0'],
+    ['one bit off', '0x1b3db1bf23c48b9d61663f78f3d92e9ff942954143b0c445e6bf2be86ffb1c49'],
     ['the domain field', DEMO_DOMAIN_FIELD],
   ])('refuses a proof under another OPRF key hash (%s)', (_, keyHash) => {
     const response = giwaResult(scope);

@@ -10,7 +10,7 @@ import {
   byteFields, claimAction, SSIAT_ATTESTED_AT_INDEX, SSIAT_OPRF, SSIAT_RETIRED_VERIFIER, SSIAT_TEST_DROP, SSIAT_TEST_NULLIFIER, SSIAT_TEST_RECIPIENT,
   SSIAT_TEST_SCOPE, SSIAT_TEST_VERIFIERS, ssiatResult,
 } from './fixtures/ssiat';
-import { DEMO_DOMAIN, DEMO_DOMAIN_FIELD, packageProofHex, TEST_ATTESTED_AT, TESTNET_OPRF_KEY_HASH } from './fixtures/giwa';
+import { DEMO_DOMAIN, DEMO_DOMAIN_FIELD, packageProofHex, TEST_ATTESTED_AT, DOJANG_OPRF_KEY_HASH } from './fixtures/giwa';
 
 const BOB = '0x0000000000000000000000000000000000000B0B';
 const abi = new Interface(SSIAT_DROP_ABI);
@@ -119,7 +119,7 @@ describe('a returned proof is checked against the requested claim', () => {
     }
   });
   it('accepts the pinned testnet OPRF key hash', () => {
-    expect(ssiatResult(SSIAT_TEST_SCOPE, claimAction()).publicInputs![SSIAT_OPRF.keyHash]).toBe(TESTNET_OPRF_KEY_HASH);
+    expect(ssiatResult(SSIAT_TEST_SCOPE, claimAction()).publicInputs![SSIAT_OPRF.keyHash]).toBe(DOJANG_OPRF_KEY_HASH);
     expect(prepare().nullifier).toBe(SSIAT_TEST_NULLIFIER);
   });
   it.each(['stg-demo.zkproofport.app', 'localhost', 'Demo.zkproofport.app'])('refuses a proof for a request naming another OPRF domain: %s', domain => {
@@ -273,7 +273,7 @@ describe('fixtures put each field where the circuit declares it', () => {
     const inputs = ssiatResult(SSIAT_TEST_SCOPE, claimAction()).publicInputs!;
     expect(inputs).toHaveLength(101);
     expect(inputs.slice(64, 96)).toEqual(byteFields(TypedDataEncoder.hashStruct('Claim', claimAction().types, claimAction().message)));
-    expect(inputs.slice(96)).toEqual([TESTNET_OPRF_KEY_HASH, DEMO_DOMAIN_FIELD, ssiatScopeHash(SSIAT_TEST_SCOPE), SSIAT_TEST_NULLIFIER, TEST_ATTESTED_AT]);
+    expect(inputs.slice(96)).toEqual([DOJANG_OPRF_KEY_HASH, DEMO_DOMAIN_FIELD, ssiatScopeHash(SSIAT_TEST_SCOPE), SSIAT_TEST_NULLIFIER, TEST_ATTESTED_AT]);
     expect(extractNullifierFromPublicInputs(inputs, 'dojang_playground')).toBe(SSIAT_TEST_NULLIFIER);
     expect(extractScopeFromPublicInputs(inputs, 'dojang_playground')).toBe(ssiatScopeHash(SSIAT_TEST_SCOPE));
     expect(getBytes(SSIAT_TEST_NULLIFIER)).toHaveLength(32);

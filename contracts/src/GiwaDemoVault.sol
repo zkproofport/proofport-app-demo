@@ -34,11 +34,11 @@ contract GiwaDemoVault {
     uint256 public constant ATTESTED_AT_MAX_AGE = 900;
     /// @notice `attested_at` may be at most this many seconds ahead of `block.timestamp`.
     uint256 public constant ATTESTED_AT_MAX_FUTURE = 300;
-    /// @notice The OPRF key hash a testnet proof must carry: the OPRF test network's key,
+    /// @notice The OPRF key hash a testnet proof must carry: the staging OPRF network's `upbit-kyc` key,
     ///         as the ZKProofport core package pins it (getPinnedOprfKeyHash('staging', 'giwa_attestation')).
     /// @dev The circuit accepts an OPRF answer from any self-consistent key, so a proof under another
     ///      key hash carries a nullifier whoever holds that key chose.
-    bytes32 public constant OPRF_KEY_HASH = 0x039ecd4ea1875bb5c7f7a1bfae692cab271e3f3f25df4e5ab691fcb17586e6d1;
+    bytes32 public constant OPRF_KEY_HASH = 0x1b3db1bf23c48b9d61663f78f3d92e9ff942954143b0c445e6bf2be86ffb1c48;
     /// @notice Pass this exact string as the request's `oprfDomain`.
     string public constant OPRF_DOMAIN = "demo.zkproofport.app";
     /// @dev BN254 scalar field: the OPRF fields are elements of it, and a scope or domain string is

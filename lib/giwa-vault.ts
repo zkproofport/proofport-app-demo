@@ -2,7 +2,7 @@ import { Interface, formatUnits, isAddress, isError, MaxUint256, parseUnits, Zer
 import { type TypedAction } from '@zkproofport-app/sdk';
 import { GIWA_CHAIN_ID } from './giwa-membership';
 
-export const VAULT_ADDRESS = '0x41d707cD61847bB6939F3F1182eC96EFE6AaA983';
+export const VAULT_ADDRESS = '0x841815beE92bD3736fC8F484274182eD51394b22';
 export const TOKEN_ADDRESS = '0x417573024528f3c9daD782eF5316E992F3029e81';
 export const GIWA_RPC = 'https://sepolia-rpc.giwa.io';
 export const EXPLORER = 'https://sepolia-explorer.giwa.io';

@@ -7,7 +7,7 @@ import {
 import { DEMO_CIRCUITS, DEMOS, SDK_CIRCUITS_WITHOUT_A_DEMO, demoById, type DemoId } from '../lib/demo-catalog';
 import { buildDemoInputs, DEFAULT_OPTIONS, parseMinScore, prepareDemoProof, verificationConditions, type DemoOptions } from '../lib/demo-policy';
 import { variantVerifierAddress, verifierAddress } from '../lib/verifier-deployments';
-import { DEMO_DOMAIN, DEMO_DOMAIN_FIELD, depositAction, giwaResult, TESTNET_OPRF_KEY_HASH } from './fixtures/giwa';
+import { DEMO_DOMAIN, DEMO_DOMAIN_FIELD, depositAction, giwaResult, stagingOprfKeyHash } from './fixtures/giwa';
 import { cardResult, field, LAYOUT, proofHex, type CardDemo } from './fixtures/card-proofs';
 
 const requestId = 'request-for-this-tab';
@@ -118,9 +118,9 @@ describe.each(ids)('%s response policy', id => {
 
 describe.each(['kyc', 'country', 'passport'] as CardDemo[])('%s OPRF nullifier policy', id => {
   const oprf = () => { const layout = LAYOUT[id]; if (layout.kind !== 'oprf') throw new Error(`${id} has no OPRF layout`); return layout.oprf; };
-  it('accepts the testnet key hash and the demo domain on Base Sepolia', () => {
+  it('accepts its circuit\'s staging key hash and the demo domain on Base Sepolia', () => {
     const { response, context } = fixture(id);
-    expect(response.publicInputs![oprf().keyHash]).toBe(TESTNET_OPRF_KEY_HASH);
+    expect(response.publicInputs![oprf().keyHash]).toBe(stagingOprfKeyHash(demoById(id)!.circuit));
     expect(response.publicInputs![oprf().domain]).toBe(DEMO_DOMAIN_FIELD);
     expect(prepareDemoProof(response, context).publicInputs).toEqual(response.publicInputs);
   });

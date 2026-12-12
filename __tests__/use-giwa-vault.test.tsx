@@ -7,7 +7,7 @@ import type { RelayProofResult } from '@zkproofport-app/sdk';
 import { useGiwaVault } from '../lib/useGiwaVault';
 import GiwaDemo from '../app/components/GiwaDemo';
 import { TOKEN_ADDRESS, VAULT_ABI, VAULT_ADDRESS } from '../lib/giwa-vault';
-import { DEMO_DOMAIN, depositAction, giwaResult, GIWA_TEST_ACCOUNT, packageProofHex, TESTNET_OPRF_KEY_HASH } from './fixtures/giwa';
+import { DEMO_DOMAIN, depositAction, giwaResult, GIWA_TEST_ACCOUNT, packageProofHex, GIWA_OPRF_KEY_HASH } from './fixtures/giwa';
 
 const STANDARD_PROOF = packageProofHex('giwa_attestation', 'standard');
 
@@ -89,7 +89,7 @@ beforeEach(async () => {
   external.depositScope.mockResolvedValue(scope);
   external.nonces.mockResolvedValue(BigInt(7));
   external.oprfDomain.mockResolvedValue(DEMO_DOMAIN);
-  external.oprfKeyHash.mockResolvedValue(TESTNET_OPRF_KEY_HASH);
+  external.oprfKeyHash.mockResolvedValue(GIWA_OPRF_KEY_HASH);
   const action = expectedAction();
   external.domainSeparator.mockResolvedValue(TypedDataEncoder.hashDomain(action.domain));
   external.depositActionHash.mockResolvedValue(TypedDataEncoder.hashStruct(action.primaryType, action.types, action.message));
@@ -145,7 +145,7 @@ describe('Gotgan vault pins the OPRF domain and key this page requests', () => {
   });
 
   it('accepts the pinned key hash in any letter case', async () => {
-    external.oprfKeyHash.mockResolvedValue(TESTNET_OPRF_KEY_HASH.toUpperCase().replace('0X', '0x'));
+    external.oprfKeyHash.mockResolvedValue(GIWA_OPRF_KEY_HASH.toUpperCase().replace('0X', '0x'));
     await connect();
     await act(async () => { await flow.requestProof(); });
     expect(external.create).toHaveBeenCalled();

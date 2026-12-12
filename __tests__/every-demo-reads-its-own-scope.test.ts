@@ -6,7 +6,7 @@ import {
 } from '@zkproofport-app/sdk';
 import { COINBASE_ATTESTATION_PUBLIC_INPUT_COUNT, reduceOprfName } from '@zkproofport-app/core';
 import { cardResult, CARD_NULLIFIER, proofHex } from './fixtures/card-proofs';
-import { DEMO_DOMAIN_FIELD, TESTNET_OPRF_KEY_HASH } from './fixtures/giwa';
+import { DEMO_DOMAIN_FIELD, STAGING_OPRF_KEY_HASHES } from './fixtures/giwa';
 import { COINBASE_SIGNER_ROOT, DEFAULT_OPTIONS, prepareDemoProof } from '../lib/demo-policy';
 import { verifierAddress } from '../lib/verifier-deployments';
 import { DEMOS } from '../lib/demo-catalog';
@@ -30,7 +30,7 @@ const scope = 'markets:kyc:0xfeed';
 function kycResult(at: number) {
   const inputs = Array.from({ length: COINBASE_ATTESTATION_PUBLIC_INPUT_COUNT }, () => '0x00');
   getBytes(COINBASE_SIGNER_ROOT).forEach((byte, index) => { inputs[KYC.MERKLE_ROOT_START + index] = '0x' + byte.toString(16).padStart(2, '0'); });
-  inputs[KYC.OPRF_KEY_HASH] = TESTNET_OPRF_KEY_HASH;
+  inputs[KYC.OPRF_KEY_HASH] = STAGING_OPRF_KEY_HASHES.coinbase_attestation;
   inputs[KYC.OPRF_DOMAIN] = DEMO_DOMAIN_FIELD;
   inputs[KYC.NULLIFIER] = CARD_NULLIFIER;
   inputs[at] = reduceOprfName(scope);

@@ -15,8 +15,26 @@ export const GIWA_TEST_VERIFIERS: Record<SignerVariant, string> = {
 export const GIWA_TEST_VERIFIER = GIWA_TEST_VERIFIERS.standard;
 /** The previous (132-input, bb 6.0.0) GIWA verifier, retired with the v2 circuits. */
 export const GIWA_RETIRED_VERIFIER = '0xa272056866453f0182426a29b9ca6382d6c6a060';
-/** Written out, not read from the code under test: core's testnet OPRF key hash. */
-export const TESTNET_OPRF_KEY_HASH = '0x039ecd4ea1875bb5c7f7a1bfae692cab271e3f3f25df4e5ab691fcb17586e6d1';
+/**
+ * Written out, not read from the code under test: the staging OPRF key hash
+ * core pins for each wallet circuit (one key per proof type since 2026-12-12;
+ * dojang_playground stays on the public test network's key).
+ */
+export const STAGING_OPRF_KEY_HASHES = Object.freeze({
+  coinbase_attestation: '0x2017e23a0f09fa9fcf236e18814ae9d2456a566a93eb9b711a31a30880984662',
+  coinbase_country_attestation: '0x2ef26b3f9aafed09448475952b6e08b04d9e38ef6379fd51b9504ef936818edc',
+  giwa_attestation: '0x1b3db1bf23c48b9d61663f78f3d92e9ff942954143b0c445e6bf2be86ffb1c48',
+  dojang_playground: '0x039ecd4ea1875bb5c7f7a1bfae692cab271e3f3f25df4e5ab691fcb17586e6d1',
+  human_passport_score: '0x014c1e610816cf3f6ef63e32baa4f2354f904bb44c1b146ec809207d668e5a7c',
+} as const);
+/** The staging OPRF key hash of `circuit`; throws naming a circuit without one. */
+export function stagingOprfKeyHash(circuit: string): string {
+  const row = (STAGING_OPRF_KEY_HASHES as Readonly<Record<string, string>>)[circuit];
+  if (row === undefined) throw new Error(`No staging OPRF key hash for '${circuit}'. Known: ${Object.keys(STAGING_OPRF_KEY_HASHES).join(', ')}.`);
+  return row;
+}
+export const GIWA_OPRF_KEY_HASH = STAGING_OPRF_KEY_HASHES.giwa_attestation;
+export const DOJANG_OPRF_KEY_HASH = STAGING_OPRF_KEY_HASHES.dojang_playground;
 export const DEMO_DOMAIN = 'demo.zkproofport.app';
 /** reduceOprfName('demo.zkproofport.app'), written out; the plain keccak256 is above the field modulus. */
 export const DEMO_DOMAIN_FIELD = '0x0fd195923d45a11d40ac6c6d66108ede0763262945cd8c62a90491a5e3c13a32';
@@ -73,6 +91,6 @@ export function giwaResult(scope: string, action?: TypedAction, variant?: Signer
       action ? TypedDataEncoder.hashDomain(action.domain) : ZERO_WORD,
       action ? TypedDataEncoder.hashStruct(action.primaryType, action.types, action.message) : ZERO_WORD,
       GIWA_TEST_ROOT,
-    ].flatMap(giwaFields).concat([TESTNET_OPRF_KEY_HASH, DEMO_DOMAIN_FIELD, reduceOprfName(scope), GIWA_TEST_NULLIFIER, TEST_ATTESTED_AT]),
+    ].flatMap(giwaFields).concat([GIWA_OPRF_KEY_HASH, DEMO_DOMAIN_FIELD, reduceOprfName(scope), GIWA_TEST_NULLIFIER, TEST_ATTESTED_AT]),
   };
 }

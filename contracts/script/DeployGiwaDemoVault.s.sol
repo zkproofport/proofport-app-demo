@@ -41,7 +41,7 @@ contract DeployGiwaDemoVault {
         require(vault.PUBLIC_INPUT_COUNT() == 133, "Vault public input layout mismatch");
         require(vault.ATTESTED_AT_MAX_AGE() == 900 && vault.ATTESTED_AT_MAX_FUTURE() == 300, "Vault freshness mismatch");
         require(
-            vault.OPRF_KEY_HASH() == 0x039ecd4ea1875bb5c7f7a1bfae692cab271e3f3f25df4e5ab691fcb17586e6d1,
+            vault.OPRF_KEY_HASH() == 0x1b3db1bf23c48b9d61663f78f3d92e9ff942954143b0c445e6bf2be86ffb1c48,
             "Vault OPRF key hash mismatch"
         );
         require(

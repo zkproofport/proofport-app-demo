@@ -115,7 +115,7 @@ describe('wallet transaction replacement', () => {
 describe('the v2 vault takes the signer package beside every proof', () => {
   const abi = new Interface(VAULT_ABI);
   it('points at the 2026-11-27 vault', () => {
-    expect(VAULT_ADDRESS).toBe('0x41d707cD61847bB6939F3F1182eC96EFE6AaA983');
+    expect(VAULT_ADDRESS).toBe('0x841815beE92bD3736fC8F484274182eD51394b22');
   });
   it('declares verifyEligibility and deposit with the uint8 signerVariant before the proof', () => {
     expect(abi.getFunction('verifyEligibility')!.format('sighash')).toBe('verifyEligibility(address,uint256,uint8,bytes,bytes32[])');

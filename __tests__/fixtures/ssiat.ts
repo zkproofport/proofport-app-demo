@@ -1,7 +1,7 @@
 import { CIRCUIT_IDS, type RelayProofResult, type SignerVariant, type TypedAction } from '@zkproofport-app/sdk';
 import { reduceOprfName } from '@zkproofport-app/core';
 import { keccak256, toUtf8Bytes, TypedDataEncoder } from 'ethers';
-import { DEMO_DOMAIN_FIELD, packageProofHex, TEST_ATTESTED_AT, TESTNET_OPRF_KEY_HASH } from './giwa';
+import { DEMO_DOMAIN_FIELD, packageProofHex, TEST_ATTESTED_AT, DOJANG_OPRF_KEY_HASH } from './giwa';
 
 export const SSIAT_TEST_DROP = '0x1111111111111111111111111111111111111111';
 export const SSIAT_TEST_RECIPIENT = '0x00000000000000000000000000000000000A11CE';
@@ -55,6 +55,6 @@ export function ssiatResult(scope: string, action?: TypedAction, nullifier = SSI
       action ? ZERO_WORD : keccak256(toUtf8Bytes('identity signal')),
       action ? TypedDataEncoder.hashDomain(action.domain) : ZERO_WORD,
       action ? TypedDataEncoder.hashStruct(action.primaryType, action.types, action.message) : ZERO_WORD,
-    ].flatMap(byteFields).concat([TESTNET_OPRF_KEY_HASH, DEMO_DOMAIN_FIELD, reduceOprfName(scope), nullifier, TEST_ATTESTED_AT]),
+    ].flatMap(byteFields).concat([DOJANG_OPRF_KEY_HASH, DEMO_DOMAIN_FIELD, reduceOprfName(scope), nullifier, TEST_ATTESTED_AT]),
   };
 }

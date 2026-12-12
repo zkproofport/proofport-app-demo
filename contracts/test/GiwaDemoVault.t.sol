@@ -66,7 +66,7 @@ contract GiwaDemoVaultTest {
     // A realistic block time, so `NOW - 900` does not underflow.
     uint256 constant NOW = 1_795_000_000;
     // Written out, not read from the contract: core's getPinnedOprfKeyHash('staging', 'giwa_attestation').
-    bytes32 constant TESTNET_OPRF_KEY_HASH = 0x039ecd4ea1875bb5c7f7a1bfae692cab271e3f3f25df4e5ab691fcb17586e6d1;
+    bytes32 constant STAGING_OPRF_KEY_HASH = 0x1b3db1bf23c48b9d61663f78f3d92e9ff942954143b0c445e6bf2be86ffb1c48;
     // core's reduceOprfName("demo.zkproofport.app"); its raw keccak256 is above the field modulus.
     bytes32 constant DEMO_DOMAIN_FIELD = 0x0fd195923d45a11d40ac6c6d66108ede0763262945cd8c62a90491a5e3c13a32;
     uint256 constant P = 21888242871839275222246405745257275088548364400416034343698204186575808495617;
@@ -101,7 +101,7 @@ contract GiwaDemoVaultTest {
         for (uint256 i; i < 128; ++i) {
             p[i] = bytes32(uint256(uint8(fields[i / 32][i % 32])));
         }
-        p[128] = TESTNET_OPRF_KEY_HASH;
+        p[128] = STAGING_OPRF_KEY_HASH;
         p[129] = DEMO_DOMAIN_FIELD;
         p[130] = bytes32(uint256(keccak256(bytes(target.depositScope(account, amount)))) % P);
         p[131] = bytes32(uint256(2));
@@ -351,14 +351,14 @@ contract GiwaDemoVaultTest {
     }
 
     function testPinnedOprfKeyHashMatchesCore() public view {
-        require(vault.OPRF_KEY_HASH() == TESTNET_OPRF_KEY_HASH);
+        require(vault.OPRF_KEY_HASH() == STAGING_OPRF_KEY_HASH);
         require(vault.oprfName(vault.OPRF_DOMAIN()) == DEMO_DOMAIN_FIELD);
         require(keccak256(bytes(vault.OPRF_DOMAIN())) == keccak256("demo.zkproofport.app"));
     }
 
     function testPinnedOprfKeyHashAccepted() public {
         bytes32[] memory p = _inputs(vault, ALICE, AMOUNT);
-        require(p[128] == TESTNET_OPRF_KEY_HASH);
+        require(p[128] == STAGING_OPRF_KEY_HASH);
         require(vault.verifyEligibility(ALICE, AMOUNT, 0, hex"cafe", p));
         _deposit(vault, ALICE, AMOUNT, p);
         require(vault.totalDeposits() == AMOUNT);
@@ -366,7 +366,7 @@ contract GiwaDemoVaultTest {
 
     function testOtherOprfKeyHashRejected() public {
         bytes32[] memory p = _inputs(vault, ALICE, AMOUNT);
-        p[128] = bytes32(uint256(TESTNET_OPRF_KEY_HASH) ^ 1);
+        p[128] = bytes32(uint256(STAGING_OPRF_KEY_HASH) ^ 1);
         vm.expectRevert(GiwaDemoVault.WrongOprfKey.selector);
         _deposit(vault, ALICE, AMOUNT, p);
         require(vault.nonces(ALICE) == 0 && vault.totalDeposits() == 0);
@@ -381,7 +381,7 @@ contract GiwaDemoVaultTest {
 
     function testOprfKeyHashAtFieldModulusRejected() public {
         bytes32[] memory p = _inputs(vault, ALICE, AMOUNT);
-        p[128] = bytes32(uint256(TESTNET_OPRF_KEY_HASH) + P);
+        p[128] = bytes32(uint256(STAGING_OPRF_KEY_HASH) + P);
         vm.expectRevert(abi.encodeWithSelector(GiwaDemoVault.InvalidPublicInputField.selector, 128));
         _deposit(vault, ALICE, AMOUNT, p);
     }
@@ -410,7 +410,7 @@ contract GiwaDemoVaultTest {
     function testFuzzOnlyThePinnedKeyHashPasses(bytes32 keyHash) public {
         bytes32[] memory p = _inputs(vault, ALICE, AMOUNT);
         p[128] = keyHash;
-        if (keyHash == TESTNET_OPRF_KEY_HASH) {
+        if (keyHash == STAGING_OPRF_KEY_HASH) {
             require(vault.verifyEligibility(ALICE, AMOUNT, 0, hex"cafe", p));
         } else if (uint256(keyHash) >= P) {
             vm.expectRevert(abi.encodeWithSelector(GiwaDemoVault.InvalidPublicInputField.selector, 128));

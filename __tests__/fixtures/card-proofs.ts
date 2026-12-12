@@ -6,7 +6,7 @@ import {
 } from '@zkproofport-app/sdk';
 import { COINBASE_ATTESTATION_PUBLIC_INPUT_COUNT, OIDC_PUBLIC_INPUT_COUNT, reduceOprfName } from '@zkproofport-app/core';
 import { getBytes, keccak256, toUtf8Bytes } from 'ethers';
-import { DEMO_DOMAIN_FIELD, TESTNET_OPRF_KEY_HASH } from './giwa';
+import { DEMO_DOMAIN_FIELD, stagingOprfKeyHash } from './giwa';
 import { COINBASE_SIGNER_ROOT, DEFAULT_OPTIONS, parseMinScore, type DemoOptions } from '../../lib/demo-policy';
 import { demoById, type DemoId } from '../../lib/demo-catalog';
 import { variantVerifierAddress } from '../../lib/verifier-deployments';
@@ -58,7 +58,7 @@ export function cardInputs(id: CardDemo, scope: string, options: DemoOptions = D
   const values = Array.from({ length: layout.count }, () => field(0));
   const put = (start: number, bytes: Uint8Array) => bytes.forEach((value, index) => { values[start + index] = field(value); });
   if (layout.kind === 'oprf') {
-    values[layout.oprf.keyHash] = TESTNET_OPRF_KEY_HASH;
+    values[layout.oprf.keyHash] = stagingOprfKeyHash(demoById(id)!.circuit);
     values[layout.oprf.domain] = DEMO_DOMAIN_FIELD;
     values[layout.oprf.scope] = reduceOprfName(scope);
     values[layout.oprf.nullifier] = CARD_NULLIFIER;

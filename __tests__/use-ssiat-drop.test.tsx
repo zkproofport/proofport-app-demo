@@ -9,7 +9,7 @@ import { useSsiatDrop } from '../lib/useSsiatDrop';
 import SsiatDemo from '../app/components/SsiatDemo';
 import { SSIAT_DROP_ABI } from '../lib/ssiat-drop';
 import { claimAction, SSIAT_TEST_DROP, SSIAT_TEST_NULLIFIER, SSIAT_TEST_RECIPIENT, SSIAT_TEST_SCOPE, ssiatResult } from './fixtures/ssiat';
-import { DEMO_DOMAIN, packageProofHex, TESTNET_OPRF_KEY_HASH } from './fixtures/giwa';
+import { DEMO_DOMAIN, packageProofHex, DOJANG_OPRF_KEY_HASH } from './fixtures/giwa';
 
 const STANDARD_PROOF = packageProofHex('dojang_playground', 'standard');
 
@@ -97,7 +97,7 @@ beforeEach(async () => {
   external.balanceOf.mockResolvedValue(BigInt(0));
   external.claimScope.mockResolvedValue(SSIAT_TEST_SCOPE);
   external.oprfDomain.mockResolvedValue(DEMO_DOMAIN);
-  external.oprfKeyHash.mockResolvedValue(TESTNET_OPRF_KEY_HASH);
+  external.oprfKeyHash.mockResolvedValue(DOJANG_OPRF_KEY_HASH);
   external.domainSeparator.mockResolvedValue(TypedDataEncoder.hashDomain(claimAction().domain));
   contractAnswersFor(SSIAT_TEST_RECIPIENT);
   external.claimed.mockResolvedValue(false);

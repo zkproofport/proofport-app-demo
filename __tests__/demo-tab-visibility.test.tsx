@@ -7,19 +7,19 @@ import DemoTabs, { SHOWN_TABS } from '../app/components/DemoTabs';
 import { DEMOS, demoById, type DemoId } from '../lib/demo-catalog';
 
 /**
- * The page shows Gotgan and Ssiat and nothing else. The other demos keep their
- * code, but a visitor gets no tab, no panel and no card for them.
+ * The navigation shows Gotgan, Ssiat and Townhall. Other demos are available
+ * by direct URL but have no tab or panel on the initial page.
  *
  * `SHOWN_TABS` in app/components/DemoTabs.tsx is the switch. Every test here
  * fails if it lists another tab, or if the navigation or the panels stop
  * reading it.
  */
-const SHOWN: DemoId[] = ['giwa', 'ssiat'];
-const HIDDEN: DemoId[] = ['kyc', 'country', 'email', 'passport'];
+const SHOWN: DemoId[] = ['giwa', 'ssiat', 'passport'];
+const HIDDEN: DemoId[] = ['kyc', 'country', 'email'];
 const ALL_DEMOS_MARKER = 'all-demos-page-content';
 
 describe('the switch', () => {
-  it('lists exactly Gotgan and Ssiat', () => {
+  it('lists exactly Gotgan, Ssiat and Townhall', () => {
     expect([...SHOWN_TABS]).toEqual(SHOWN);
   });
 
@@ -33,14 +33,15 @@ describe('the first render (what the server sends)', () => {
   const tabIds = [...html.matchAll(/id="demo-tab-([a-z]+)"/g)].map(match => match[1]);
   const panelIds = [...html.matchAll(/id="demo-panel-([a-z]+)"/g)].map(match => match[1]);
 
-  it('has a tab for Gotgan and Ssiat and for nothing else', () => {
+  it('shows only the selected tabs in navigation order', () => {
     expect(tabIds).toEqual(SHOWN);
     expect(html).toContain('>Gotgan<');
     expect(html).toContain('>Ssiat<');
+    expect(html).toContain('>Townhall<');
   });
 
-  it('has a panel for Gotgan and Ssiat and for nothing else', () => {
-    expect(panelIds).toEqual(SHOWN);
+  it('has one panel for each visible tab', () => {
+    expect(panelIds.sort()).toEqual([...SHOWN].sort());
   });
 
   it('opens Gotgan', () => {
@@ -109,32 +110,34 @@ describe('in the browser', () => {
     await act(async () => { focused.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true })); });
   }
 
-  it('opens Gotgan with only the Gotgan and Ssiat tabs', async () => {
+  it('opens Gotgan with the visible tabs in order', async () => {
     await open('/');
     expect(tabButtons()).toEqual(SHOWN);
     expect(visible()).toEqual(['giwa']);
     expect(mounted()).toEqual(['giwa']);
   });
 
-  it('clicking Ssiat shows Ssiat', async () => {
+  it.each(['ssiat', 'passport'])('clicking %s opens its panel and updates the URL', async id => {
     await open('/');
-    await act(async () => { host.querySelector<HTMLButtonElement>('#demo-tab-ssiat')!.click(); });
-    expect(visible()).toEqual(['ssiat']);
-    expect(new URLSearchParams(window.location.search).get('tab')).toBe('ssiat');
+    await act(async () => { host.querySelector<HTMLButtonElement>(`#demo-tab-${id}`)!.click(); });
+    expect(visible()).toEqual([id]);
+    expect(new URLSearchParams(window.location.search).get('tab')).toBe(id);
   });
 
-  it('the arrow keys, Home and End move between Gotgan and Ssiat only', async () => {
+  it('the arrow keys, Home and End follow the visible tab order', async () => {
     await open('/');
     await key('ArrowRight');
     expect(visible()).toEqual(['ssiat']);
+    await key('ArrowRight');
+    expect(visible()).toEqual(['passport']);
     await key('ArrowRight');
     expect(visible()).toEqual(['giwa']);
     await key('ArrowLeft');
-    expect(visible()).toEqual(['ssiat']);
+    expect(visible()).toEqual(['passport']);
     await key('Home');
     expect(visible()).toEqual(['giwa']);
     await key('End');
-    expect(visible()).toEqual(['ssiat']);
+    expect(visible()).toEqual(['passport']);
     expect(mounted().sort()).toEqual([...SHOWN].sort());
   });
 

@@ -32,9 +32,9 @@ const TABS: readonly TabRow[] = [
  *
  * Opening `?tab=<id>` for a left-out tab still shows it: the browser E2E
  * (e2e/relay-outcomes-browser.test.ts) checks how a relay request ends through
- * `?tab=kyc` and `?tab=all`, and neither shown screen can stand in for that.
+ * `?tab=kyc` and `?tab=all`.
  */
-export const SHOWN_TABS: readonly [Tab, ...Tab[]] = ['giwa', 'ssiat'];
+export const SHOWN_TABS: readonly [Tab, ...Tab[]] = ['giwa', 'ssiat', 'passport'];
 function tabRow(id: Tab): TabRow {
   const row = TABS.find(item => item.id === id);
   if (!row) throw new Error(`No tab '${id}'. Known: ${TABS.map(item => item.id).join(', ')}.`);

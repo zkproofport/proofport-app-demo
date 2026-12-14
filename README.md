@@ -188,8 +188,8 @@ DEMO_API_KEY=your-api-key
 ### Dedicated circuit demos
 
 Each circuit has an English proof flow. GIWA, KYC, country and work email use
-distinct example dApp layouts. The navigation shows Gotgan and Ssiat, and
-Gotgan opens by default; which tabs appear is set by `SHOWN_TABS` in
+distinct example dApp layouts. The navigation shows Gotgan, Ssiat and Townhall.
+Gotgan opens by default. The visible tabs are set by `SHOWN_TABS` in
 `app/components/DemoTabs.tsx`. The other tabs below open by their direct URL.
 **All demos** retains the original explorer and its request code. Switching
 tabs keeps form values and ongoing requests in memory; refreshing the page

@@ -25,8 +25,8 @@ const STEP_TEXT: Record<MoaStep, string> = {
   'buy-encrypt': 'Encrypting your amount. The first time takes a little longer.',
   'buy-send': 'Confirm the purchase in your wallet.',
   'buy-confirm': 'Purchase sent. Waiting for confirmation.',
-  'buy-read': 'Purchase confirmed. Sign in your wallet to read your amounts.',
-  reveal: 'Sign in your wallet to read your amounts.',
+  'buy-read': 'Purchase confirmed. Sign in your wallet to read your amounts. This can take two minutes.',
+  reveal: 'Sign in your wallet to read your amounts. This can take two minutes.',
 };
 /** What the proof step says while a request is open. */
 const WAITING_TEXT: Partial<Record<MoaPhase, string>> = {

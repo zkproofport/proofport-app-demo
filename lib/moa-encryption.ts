@@ -29,6 +29,15 @@ export const DECRYPTION_PERMIT_DAYS = 1;
 const REVEAL_ATTEMPTS = 6;
 const REVEAL_DELAY_MS = 5000;
 const RETRYABLE = ['RELAYER_REQUEST_FAILED', 'DECRYPTION_FAILED', 'RPC_RATE_LIMITED'];
+/**
+ * The service's own answer when the network has not published a value: it says so
+ * only after waiting about 90 seconds, and a busy network can take hours. Asking
+ * again at once would keep the page busy for minutes and change nothing.
+ */
+const STILL_PROCESSING = 'readiness_check_timed_out';
+export const AMOUNTS_PROCESSING = 'AMOUNTS_PROCESSING';
+/** The reason the encryption service itself gave, when the SDK's error carries one. */
+const serviceLabel = (cause: unknown) => (cause as { cause?: { relayerApiError?: { label?: unknown } } })?.cause?.relayerApiError?.label;
 
 /** The three operations the page needs, over a configured SDK. */
 export function moaEncryptionFrom(sdk: Pick<ZamaSDK, 'encrypt' | 'permits' | 'decryption' | 'terminate'>, delayMs = REVEAL_DELAY_MS): MoaEncryption {
@@ -52,6 +61,9 @@ export function moaEncryptionFrom(sdk: Pick<ZamaSDK, 'encrypt' | 'permits' | 'de
             return amount;
           });
         } catch (cause) {
+          if (serviceLabel(cause) === STILL_PROCESSING) {
+            throw Object.assign(new Error('The network has not published these amounts.', { cause }), { code: AMOUNTS_PROCESSING });
+          }
           if (attempt >= REVEAL_ATTEMPTS || !RETRYABLE.includes(String((cause as { code?: unknown })?.code))) throw cause;
           await new Promise(resolve => setTimeout(resolve, delayMs));
         }

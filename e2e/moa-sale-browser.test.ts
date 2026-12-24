@@ -109,7 +109,7 @@ it('connects, gets test USD, proves, encrypts and buys', async () => {
   const purchases = await new Contract(sale, MOA_SALE_ABI, provider).queryFilter('Purchased', (await provider.getBlockNumber()) - 20);
   expect(purchases).toHaveLength(1);
   // Reading cannot succeed on a fork; it must end in words, with the purchase still shown as confirmed.
-  await expect.poll(alertText, { timeout: 180_000, interval: 2000 }).toMatch(/could not be decrypted|did not answer|try again/i);
+  await expect.poll(alertText, { timeout: 180_000, interval: 2000 }).toMatch(/could not be decrypted|did not answer|try again|still processing/i);
   expect(await page.getByText('Press Show my amounts').count()).toBe(1);
   expect(await button('Show my amounts').isEnabled()).toBe(true);
   await shot('4-unread');

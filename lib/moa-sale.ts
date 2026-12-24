@@ -289,6 +289,7 @@ const CODE_MESSAGES: Record<string, string> = {
   ENCRYPTION_FAILED: 'Your amount could not be encrypted. Nothing was sent. Please try again.',
   ENCRYPT_OFFLOAD_UNAVAILABLE: 'This browser could not start encryption. Reload the page or try another browser.',
   DECRYPTION_FAILED: 'Your amounts could not be decrypted right now. Please try again in a moment.',
+  AMOUNTS_PROCESSING: 'BSC testnet is still processing your amounts, which can take hours when it is busy. Your tokens are safe. Press Show my amounts again later.',
   RELAYER_REQUEST_FAILED: 'The encryption service did not answer. Please try again in a moment.',
   RPC_RATE_LIMITED: 'BSC testnet is busy. Please try again in a moment.',
   NOT_ENTITLED: 'This wallet may not read that amount. Connect the wallet that made the purchase.',

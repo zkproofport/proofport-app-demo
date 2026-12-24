@@ -1,8 +1,8 @@
 /**
  * The deployed Moa tab against BSC testnet and its real encryption service,
- * with a throwaway wallet: free test USD, decryption of the wallet's own
- * balance, a real relay request, an encrypted payment, and a purchase with a
- * made-up proof, which the deployed verifier must refuse. Only a proof from an
+ * with a throwaway wallet: free test USD, an encrypted payment, a real relay
+ * request, a purchase with a made-up proof, which the deployed verifier must
+ * refuse, and decryption of the wallet's own balance. Only a proof from an
  * iPhone can complete the purchase itself.
  *
  * Run it with scripts/moa-live-e2e.sh <demo url>, which supplies the funding key.
@@ -47,16 +47,27 @@ afterAll(async () => {
   console.log(`[moa-live] buyer ${buyer.address}, screenshots: ${shots}`);
 }, 120_000);
 
-it('shields test USD, decrypts it, pays with an encrypted amount, and refuses a made-up proof', async () => {
+let readBalance: (() => Promise<void>) | undefined;
+
+it('shields test USD, pays with an encrypted amount, and refuses a made-up proof', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 1100 } });
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
-  await injectWallet(page, buyer, provider);
+  // What the page asked the encryption service, printed when something fails: a wait alone does not say where it stopped.
+  const calls: string[] = [];
+  const started = Date.now();
+  const note = (text: string) => calls.push(`${((Date.now() - started) / 1000).toFixed(1)}s ${text}`);
+  const external = (address: string) => /zama\.org/.test(new URL(address).hostname);
+  page.on('request', request => { if (external(request.url())) note(`-> ${request.method()} ${request.url()}`); });
+  page.on('response', response => { if (external(response.url())) note(`<- ${response.status()} ${response.url()}`); });
+  page.on('requestfailed', request => { if (external(request.url())) note(`xx ${request.url()} ${request.failure()?.errorText}`); });
+  page.on('console', message => { if (message.type() === 'error' || message.type() === 'warning') note(`console ${message.text().slice(0, 300)}`); });
+  await injectWallet(page, buyer, provider, note);
   const shot = (name: string) => page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true });
   const button = (name: string) => page.locator('.moa-layout').getByRole('button', { name, exact: true });
   const alertText = () => page.locator('.moa-error').textContent({ timeout: 100 }).catch(() => null);
-  const orAlert = async (cause: unknown): Promise<never> => { await shot('failed'); throw new Error(`${await alertText()} — ${cause}`); };
+  const orAlert = async (cause: unknown): Promise<never> => { await shot('failed'); throw new Error(`${await alertText()} — ${cause}\n${calls.join('\n')}`); };
   const myUsd = page.locator('[aria-label="Your amounts"] dd').nth(1);
 
   await page.goto(`${url}/?tab=binance`);
@@ -64,9 +75,7 @@ it('shields test USD, decrypts it, pays with an encrypted amount, and refuses a 
   await button('Connect wallet').click();
   await button('Get 1,000 test USD').click();
   await page.getByText('1,000 test USD added.').waitFor({ timeout: 180_000 }).catch(orAlert);
-  await button('Show my amounts').click();
-  await myUsd.filter({ hasText: /^1,000$/ }).waitFor({ timeout: 240_000 }).catch(orAlert);
-  await shot('1-decrypted');
+  await shot('1-shielded');
 
   // The same encryption the page uses, from this process: an input the sale and the test USD accept as this wallet's.
   const usdAddress: string = await new Contract(sale, MOA_SALE_ABI, provider).usd();
@@ -76,8 +85,6 @@ it('shields test USD, decrypts it, pays with an encrypted amount, and refuses a 
   const payment = await service.encrypt(units(250), usdAddress, buyer.address);
   const usd = new Contract(usdAddress, ['function confidentialTransfer(address,bytes32,bytes) returns (bytes32)'], buyer);
   expect((await (await usd.confidentialTransfer(funder.address, payment.handle, payment.inputProof)).wait()).status).toBe(1);
-  await button('Show my amounts').click();
-  await myUsd.filter({ hasText: /^750$/ }).waitFor({ timeout: 240_000 }).catch(orAlert);
 
   // A real request on the real relay; the answer is made up, as no phone is here.
   const asked: { inputs: any }[] = [];
@@ -115,9 +122,20 @@ it('shields test USD, decrypts it, pays with an encrypted amount, and refuses a 
   expect(moaErrorName(refusal)).toBe('InvalidProof');
   service.close();
 
+  readBalance = async () => {
+    await button('Show my amounts').click();
+    await myUsd.filter({ hasText: /^750$/ }).waitFor({ timeout: 240_000 }).catch(orAlert);
+    await shot('5-decrypted');
+    await context.close();
+  };
   await page.setViewportSize({ width: 390, height: 844 });
   await shot('4-phone');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(errors).toEqual([]);
-  await context.close();
-}, 900_000);
+}, 600_000);
+
+// Its own test: BSC testnet can publish encrypted values hours late, and then only this fails.
+it('decrypts what is left after the payment: 750 test USD', async () => {
+  if (!readBalance) throw new Error('The purchase steps did not finish, so there is no balance to read.');
+  await readBalance();
+}, 300_000);

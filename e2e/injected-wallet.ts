@@ -2,7 +2,7 @@ import type { Page } from 'playwright-core';
 import type { HDNodeWallet, JsonRpcProvider, Wallet } from 'ethers';
 
 /** Gives the page a `window.ethereum` on BSC testnet that signs in this process with `wallet`'s key. */
-export async function injectWallet(page: Page, wallet: Wallet | HDNodeWallet, provider: JsonRpcProvider): Promise<void> {
+export async function injectWallet(page: Page, wallet: Wallet | HDNodeWallet, provider: JsonRpcProvider, note: (text: string) => void = () => {}): Promise<void> {
   async function answer({ method, params = [] }: { method: string; params?: any[] }): Promise<unknown> {
     if (method === 'eth_requestAccounts' || method === 'eth_accounts') return [wallet.address];
     if (method === 'eth_chainId') return '0x61';
@@ -17,6 +17,7 @@ export async function injectWallet(page: Page, wallet: Wallet | HDNodeWallet, pr
     return provider.send(method, params);
   }
   await page.exposeFunction('__walletRequest', async (call: any) => {
+    note(`wallet ${call.method}`);
     try { return { result: await answer(call) }; }
     catch (cause) { const error = cause as any; return { error: { message: String(error.message), code: error.code, data: error.data ?? error.info?.error?.data } }; }
   });

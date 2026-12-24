@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { moaEncryptionFrom } from '../lib/moa-encryption';
+import { AMOUNTS_PROCESSING, moaEncryptionFrom } from '../lib/moa-encryption';
+import { moaErrorMessage } from '../lib/moa-sale';
 
 const A = '0x' + 'a1'.repeat(32);
 const Z = '0x' + 'b2'.repeat(32);
@@ -40,6 +41,14 @@ describe('revealing', () => {
     const fake = sdk(); fake.decryption.decryptValues.mockRejectedValue({ code: 'DECRYPTION_FAILED' });
     await expect(open(fake).reveal(refs, [SALE])).rejects.toMatchObject({ code: 'DECRYPTION_FAILED' });
     expect(fake.decryption.decryptValues).toHaveBeenCalledTimes(6);
+  });
+  it('says the amounts are still being processed instead of asking for minutes', async () => {
+    const fake = sdk();
+    fake.decryption.decryptValues.mockRejectedValue({ code: 'RELAYER_REQUEST_FAILED', cause: { relayerApiError: { label: 'readiness_check_timed_out' } } });
+    const failure = await open(fake).reveal(refs, [SALE]).then(() => null, cause => cause);
+    expect(failure).toMatchObject({ code: AMOUNTS_PROCESSING });
+    expect(moaErrorMessage(failure)).toMatch(/still processing your amounts/);
+    expect(fake.decryption.decryptValues).toHaveBeenCalledTimes(1);
   });
   it.each(['NOT_ENTITLED', 'SIGNING_REJECTED', undefined])('does not retry %s', async code => {
     const fake = sdk(); fake.decryption.decryptValues.mockRejectedValue({ code });

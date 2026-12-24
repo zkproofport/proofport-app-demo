@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUpRight, Check, Fingerprint, GlobeHemisphereWest, IdentificationCard, LockKey, ChatCircle, Prohibit, Coins, UsersThree } from '@phosphor-icons/react';
+import { ArrowDown, ArrowUpRight, Check, Fingerprint, GlobeHemisphereWest, IdentificationCard, LockKey, ChatCircle, Prohibit, UsersThree } from '@phosphor-icons/react';
 import type { DemoDefinition } from '@/lib/demo-catalog';
 import type { DemoOptions } from '@/lib/demo-policy';
 import MadangBenefits from './MadangBenefits';
@@ -15,8 +15,6 @@ export default function DemoExperience({ demo, options, panel, verified, phase =
   const [topic, setTopic] = useState('Engineering');
   const [draft, setDraft] = useState('');
   const [replies, setReplies] = useState<string[]>([]);
-  const [amount, setAmount] = useState('');
-  const [ordered, setOrdered] = useState('');
   const header = <header className="experience-masthead"><div className="experience-wordmark">{demo.brand}{demo.id === 'email' && <span className="blind-period">.</span>}</div><span>{demo.category}</span><span className="experience-demo-label">{demo.experimental ? 'Experimental demo' : 'Example dApp'}</span></header>;
 
   if (demo.id === 'giwa') return <MadangBenefits panel={panel} verified={verified} />;
@@ -56,15 +54,6 @@ export default function DemoExperience({ demo, options, panel, verified, phase =
     <div className="country-layout passport-layout"><section className="country-statement"><UsersThree size={56} weight="light" /><h1>Real people.<br /><span>Real talk.</span></h1><p>Townhall’s board is for people, not bots.<br />Your score clears the bar. The exact number stays private.</p><div className="country-rule"><span>The condition you prove</span><strong>My Human Passport score <b>≥</b> {options.minScore.trim() || '…'}</strong></div><div className="passport-board" role="group" aria-label="Example discussion"><span>Example thread</span><strong>What should the neighborhood do with the empty lot on Elm Street?</strong><ul className="passport-replies">{['A community garden. The school already offered to help.', 'Benches and shade first. Everything else can follow.', ...replies].map((text, index) => <li key={index}><b>{index < 2 ? 'Neighbor' : 'You'}</b>{text}</li>)}</ul><label htmlFor="passport-reply" className="sr-only">Your reply</label><textarea id="passport-reply" rows={2} value={draft} disabled={!verified} maxLength={280} placeholder={verified ? 'Add your reply' : 'Locked until your proof passes'} onChange={event => setDraft(event.target.value)} /><button type="button" disabled={!verified || !draft.trim()} onClick={() => { const text = draft.trim(); if (verified && text) { setReplies(current => [...current, text]); setDraft(''); } }}>Post reply</button><p>{!verified ? 'Posting opens after your proof passes.' : replies.length ? 'Your reply is on this example board.' : 'Verified. You can join the conversation.'}</p></div></section><div className="country-review"><div className="country-review-title"><span>Human check</span><span>{verified ? 'Passed' : 'Proof required'}</span></div>{panel}<div className="country-answer"><span>Townhall receives</span><strong>{verified ? 'Above the threshold.' : 'A yes-or-no answer.'}</strong><p>No wallet address. No exact score.</p></div></div></div>
   </>;
 
-  if (demo.id === 'binance') {
-    const typed = amount.trim();
-    const orderable = /^[1-9]\d{0,2}$/.test(typed) || typed === '1000';
-    return <>
-      {header}
-      <div className="country-layout moa-layout"><section className="country-statement"><Coins size={56} weight="light" /><h1>Verified buyers.<br /><span>Private wallets.</span></h1><p>Moa sells to people who completed Binance KYC.<br />Which wallet holds your token stays private.</p><div className="country-rule"><span>The condition you prove</span><strong>My wallet holds a BABT issued by Binance.</strong></div><div className="moa-order" role="group" aria-label="Example order"><span>Example sale</span><strong>MOA community round</strong><dl><div><dt>Price</dt><dd>1 test USD</dd></div><div><dt>Order size</dt><dd>1 to 1,000 MOA</dd></div></dl><label htmlFor="moa-amount">Amount of MOA</label><input id="moa-amount" inputMode="numeric" autoComplete="off" value={amount} disabled={!verified} placeholder={verified ? '100' : 'Locked until your proof passes'} aria-describedby="moa-order-status" onChange={event => setAmount(event.target.value)} /><button type="button" disabled={!verified || !orderable} onClick={() => { if (verified && orderable) { setOrdered(typed); setAmount(''); } }}>Place example order</button><p id="moa-order-status" role="status">{!verified ? 'Orders open after your proof passes.' : typed && !orderable ? 'Enter a whole number from 1 to 1,000.' : ordered ? `Example order for ${Number(ordered).toLocaleString('en-US')} MOA placed on this page. No payment was taken.` : 'Verified. You can place an example order.'}</p></div></section><div className="country-review"><div className="country-review-title"><span>Buyer check</span><span>{verified ? 'Passed' : 'Proof required'}</span></div>{panel}<div className="country-answer"><span>Moa receives</span><strong>{verified ? 'Verified by Binance.' : 'A yes-or-no answer.'}</strong><p>No wallet address. No name. No Binance account.</p></div></div></div>
-    </>;
-  }
-
   /*
    * No fallthrough screen. The last `return` here used to be unconditional, so
    * any demo that matched none of the branches above rendered whichever screen
@@ -72,7 +61,7 @@ export default function DemoExperience({ demo, options, panel, verified, phase =
    * demo's identity screen, beside a deposit form.
    */
   throw new Error(
-    `No demo screen for '${demo.id}'. Known: giwa, kyc, country, email, passport, binance. Add a branch in DemoExperience, ` +
+    `No demo screen for '${demo.id}'. Known: giwa, kyc, country, email, passport. Add a branch in DemoExperience, ` +
       'or list the demo in DEDICATED_SCREENS if it has a screen of its own.',
   );
 }

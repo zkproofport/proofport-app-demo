@@ -1,6 +1,7 @@
 import { Interface, formatUnits, isAddress, isError, MaxUint256, parseUnits, ZeroAddress, type Eip1193Provider, type TransactionReceipt } from 'ethers';
 import { type TypedAction } from '@zkproofport-app/sdk';
 import { GIWA_CHAIN_ID } from './giwa-membership';
+import { guardWalletProvider } from './wallet-provider';
 
 export const VAULT_ADDRESS = '0x841815beE92bD3736fC8F484274182eD51394b22';
 export const TOKEN_ADDRESS = '0x417573024528f3c9daD782eF5316E992F3029e81';
@@ -39,16 +40,7 @@ export function guardGiwaWalletProvider(
   provider: Eip1193Provider, isCurrent: () => boolean,
   staleMessage = 'Wallet or network changed. Reconnect the operational wallet.',
 ): Eip1193Provider {
-  return { request: async (request) => {
-    if (!isCurrent()) throw new Error(staleMessage);
-    if (request.method === 'eth_sendTransaction') {
-      const transaction = Array.isArray(request.params) ? request.params[0] : undefined;
-      if (!transaction || Number(transaction.chainId) !== GIWA_CHAIN_ID) {
-        throw new Error('The transaction must explicitly target GIWA Sepolia.');
-      }
-    }
-    return provider.request(request);
-  } };
+  return guardWalletProvider(provider, { id: GIWA_CHAIN_ID, name: 'GIWA Sepolia' }, isCurrent, staleMessage);
 }
 
 /** Build exactly the action checked by the deployed Gotgan v2 vault. */

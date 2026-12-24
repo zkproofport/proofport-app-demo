@@ -7,9 +7,10 @@ import type { DemoId } from './demo-catalog';
  * a real dApp's is: the same person gets the same nullifier there each time,
  * and a proof made for one demo does not match another.
  *
- * Two flows are not here, because a contract decides their scope and the proof
+ * Three flows are not here, because a contract decides their scope and the proof
  * is bound to it: the Gotgan deposit (GiwaDemoVault.depositScope, one per
- * deposit) and the Ssiat claim (SsiatDrop.claimScope, one per drop).
+ * deposit), the Ssiat claim (SsiatDrop.claimScope, one per drop) and the Moa
+ * purchase (MoaSale.roundScope, one per round).
  */
 
 /** The demo cards at the top of the page, by demo id. */

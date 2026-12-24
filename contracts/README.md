@@ -268,3 +268,112 @@ nullifier replay across packages. Domain separator, `Claim` hash and scope hash
 are pinned to vectors computed independently with ethers v6; the demo's
 `__tests__/ssiat-drop.test.ts` asserts the same constants. A real phone proof
 and a broadcast claim are covered by `e2e/ssiat-claim.test.ts`, not by these tests.
+
+# Moa confidential token sale (BSC testnet)
+
+Current deployment, 2026-12-24 KST: sale `0xF9be72dBf5de34aDC8C5B84Cdc04b97f01E39a50`,
+token `0x42255A2167080e5357Afa6cfF2E0663ee37fEf8e` (chain 97), transaction
+`0x2b02d6656df7983a0858b442fde740b7ce509ab3c6f2b82161357a658bba82be`, status 1,
+block 150361733, deployer and treasury `0xEc471881bA1a2d556a17330636882E0A222Ab949`,
+deployed with `scripts/deploy-demo-contract.sh moa-sale --broadcast`. RPC
+readback: `usd()`, `verifier()`, `signerRoot()`, `oprfKeyHash()` and
+`OPRF_DOMAIN()` equal the table below; `startedAt()` 1798123531,
+`domainSeparator()` `0x4ad09f03e95a0d7f3dcc7bc3579cf57bbd8261a03b570063ec50622413a3509f`.
+The runtime code of both contracts equals this source's build outside the
+immutables.
+
+Moa (Masked Order Amounts) is a fictional brand. `MoaSale` sells `MOA`, a valueless
+test token, for confidential test USD, one for one, to people who prove with a
+`binance_attestation` proof that a wallet of theirs holds a Binance Account
+Bound Token (BABT). Amounts, balances and each buyer's running total are
+encrypted. The wallet that holds the BABT never appears; the wallet that pays
+does.
+
+| Setting | Value |
+| --- | --- |
+| Network | BSC testnet, chain ID `97` (`31337` for local tests; any other chain is refused) |
+| Verifier (`binance_attestation`, iPhone package) | `0x07fbD7Ec04a30e52bcF63d7BEB89af7248e21446` (`circuits/deployments/97/BinanceAttestation.json`) |
+| Payment | Confidential USDC (Mock) `0xbD875FBC6048461f703691793049Da082CeF9e78`, ERC-7984, 6 decimals; it wraps the freely mintable USDCMock `0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC` one for one |
+| Signer root | `0xb946b9871beba76f671c96ac51af6b36a884695bb4a4d43b4951601ce773d9ba` (core's `BINANCE_SIGNER_SET.root`) |
+| OPRF key hash | `0x2017e23a0f09fa9fcf236e18814ae9d2456a566a93eb9b711a31a30880984662` (core's staging key for `binance_attestation`) |
+| OPRF domain | `demo.zkproofport.app` |
+| Limit | 1,000 MOA per nullifier per round (`LIMIT_PER_ROUND()`) |
+| Round | 48 hours, back to back (`ROUND_LENGTH()`) |
+| `attested_at` window | at most 900 s behind and 300 s ahead of `block.timestamp` |
+
+- `src/MoaToken.sol`: OpenZeppelin's `ERC7984` with one addition,
+  a `mint` only the sale may call. No owner, no pause, no premint.
+- `src/MoaSale.sol`: deploys its own `MoaToken`. No owner and no setter.
+- **The proof names the buyer.** EIP-712 domain `Moa` / `1` / chain / sale;
+  action `Buy(address buyer)`. `buy` takes the caller as the buyer, so a copied
+  proof is refused from any other wallet (`WrongBuyAction`). The buyer may use a
+  proof again while it is fresh; every purchase counts against the limit.
+- **The limit is per person and round, not per wallet.** `roundScope(round)` is
+  `moa-sale:v1:<64 lowercase hex of keccak256(abi.encode(chainId, sale, round))>`
+  and does not depend on the buying wallet, so one BABT has one nullifier per
+  round whichever wallets it buys from. Send the string unhashed.
+- **Why 48 hours.** A BABT can be revoked and issued again to another wallet
+  after 72 hours, and the new wallet has a new nullifier. A round plus the age
+  of the oldest accepted proof stays under that.
+- **Over the limit moves nothing.** The contract cannot read the amount, so it
+  cannot revert on it: a purchase over the limit, or over the balance, succeeds
+  as a transaction with an encrypted zero. MOA and the running total follow what
+  the payment actually moved. The buyer decrypts the amount in `Purchased` to see
+  the result; the page does that after every purchase.
+- **Who can decrypt.** The buyer: their MOA, their test USD, the amount of each
+  purchase, and the running total of their nullifier (only the wallet of its
+  latest purchase). The treasury: what each payment moved.
+- `verifyBuyer(buyer, proof, publicInputs)` runs every proof check as a read-only
+  preflight and returns the nullifier.
+
+## Changing the OPRF key
+
+The key hash is an immutable. A nullifier is computed under the OPRF key, so a
+new key gives every buyer a new nullifier, and with it a full new limit. A
+setter would do that in the middle of a round without anyone noticing.
+Changing the key therefore means deploying a new sale: a new address, a new MOA
+token and new scopes, all visible on chain, while the old sale and its limits
+stay as they were. Steps: update core's pin, set `OPRF_KEY_HASH` in
+`script/DeployMoaSale.s.sol` to it (`__tests__/moa-sale.test.ts` fails while the
+two differ), deploy, and set `MOA_SALE_ADDRESS`. Do it between rounds: a buyer
+who used up the old sale has a whole limit in the new one.
+
+## Deploying (operator only)
+
+```sh
+cd proofport-app-demo/contracts && npm ci               # the libraries, once
+scripts/deploy-demo-contract.sh moa-sale                # simulates only; sends nothing
+scripts/deploy-demo-contract.sh moa-sale --broadcast    # the authorized deployment
+scripts/verify-moa-source.sh                            # publishes both sources on the explorer
+```
+
+The deployer needs BSC testnet BNB for gas and becomes the treasury. Round 0
+starts in the deployment's block. The deploy script checks every pin, the
+limit, the round length and that one test USD buys one MOA.
+
+After broadcasting, record the sale, the token (`sale.token()`), the transaction
+and the block here, and set `MOA_SALE_ADDRESS` in `lib/moa-sale.ts`. While it is
+empty the tab says the sale is closed.
+
+## Tests
+
+```sh
+cd proofport-app-demo/contracts
+forge test --match-contract MoaSale -vv
+BNB_SMART_CHAIN_TESTNET_RPC_URL=<rpc> forge test --match-contract MoaSaleForkTest -vv
+python3 ../scripts/mutate-demo-contract-guards.py src/MoaSale.sol src/MoaToken.sol
+cd .. && npm run test:e2e:moa
+```
+
+`MoaSaleTest` runs on a local encryption stack that can decrypt, with a verifier
+double. `MoaSaleForkTest` runs on a fork of BSC testnet with its own confidential
+USDC, encryption contracts and deployed verifier. `npm run test:e2e:moa`
+(`scripts/moa-local-e2e.sh`) buys through the page's library on a local node, then
+through the built page in a headless browser on a local fork, with the testnet's
+real encryption service. The verifier's yes is a stand-in in all of them, because
+an accepted proof comes from an iPhone.
+
+`scripts/moa-live-e2e.sh <demo url>` opens a deployed page with a throwaway
+wallet on BSC testnet: it gets test USD, decrypts the balance, pays with an
+encrypted amount, makes a real proof request, and checks that the sale refuses a
+made-up proof. It borrows gas from the deployer and returns what is left.

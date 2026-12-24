@@ -1,0 +1,41 @@
+/* Moa: uses the tab's palette from demos.css ([data-active='binance']). */
+.moa-sale,.moa-buy { border:1px solid var(--line); background:var(--surface); padding:22px; }
+.moa-sale { margin-top:24px; }
+.moa-card-title { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px; }
+.moa-card-title h2 { font-size:22px; line-height:1.35; font-weight:600; letter-spacing:-.02em; margin:0; }
+.moa-card-title button { display:grid; place-items:center; min-width:44px; min-height:44px; background:none; border:0; color:var(--muted); cursor:pointer; }
+.moa-card-title svg { color:var(--muted); flex-shrink:0; }
+.moa-sale dl { margin:0; display:grid; }
+.moa-sale dl div { display:flex; justify-content:space-between; gap:16px; font-size:16px; padding:12px 0; border-bottom:1px solid var(--line); }
+.moa-sale dt { color:var(--muted); }
+.moa-sale dd { margin:0; font-weight:550; text-align:right; overflow-wrap:anywhere; }
+.moa-sale p { margin-top:12px; font-size:16px; color:var(--muted); }
+.moa-steps { list-style:none; margin:0; padding:0; display:grid; gap:26px; }
+.moa-steps li { display:grid; grid-template-columns:32px minmax(0,1fr); gap:14px; }
+.moa-step-number { width:32px; height:32px; display:grid; place-items:center; border:1px solid var(--line); border-radius:50%; font-size:15px; font-weight:600; }
+.moa-steps li[data-done=true] .moa-step-number { background:var(--accent); border-color:var(--accent); color:var(--surface); }
+.moa-buy h3 { font-size:20px; line-height:1.4; font-weight:600; margin:2px 0 6px; }
+.moa-buy p { font-size:16px; line-height:1.55; color:var(--muted); margin:0 0 10px; overflow-wrap:anywhere; }
+.moa-buy a,.moa-contracts a { display:inline-flex; align-items:center; gap:4px; color:var(--ink); font-size:16px; text-decoration:underline; }
+.moa-buy form { display:grid; gap:10px; }
+.moa-buy label { font-size:16px; }
+.moa-buy input { font:inherit; font-size:18px; width:100%; box-sizing:border-box; min-height:48px; padding:12px; border:1px solid var(--line); border-radius:4px; background:var(--page); color:var(--ink); }
+.moa-primary,.moa-secondary { font-size:16px; font-weight:550; min-height:48px; padding:10px 18px; border-radius:4px; border:1px solid var(--ink); cursor:pointer; }
+.moa-primary { background:var(--ink); color:var(--page); }
+.moa-secondary { background:transparent; color:var(--ink); }
+.moa-sale .moa-secondary { margin-top:18px; }
+.moa-link { min-height:44px; padding:0; background:none; border:0; color:var(--ink); font-size:16px; text-decoration:underline; cursor:pointer; }
+.moa-layout button:disabled,.moa-layout input:disabled { opacity:.55; cursor:not-allowed; }
+.moa-request { padding:18px; border:1px solid var(--line); background:var(--page); }
+.moa-request img { display:block; width:300px; max-width:100%; height:auto; box-sizing:border-box; border:10px solid #fff; margin:0 0 14px; }
+.moa-request .moa-link { display:block; margin-top:8px; }
+.moa-pending { display:flex; align-items:center; gap:10px; margin-top:12px!important; }
+.moa-spinner { width:16px; height:16px; flex-shrink:0; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:moa-spin .9s linear infinite; }
+.moa-note { margin-top:14px; padding:16px; border:1px solid var(--line); background:var(--soft); }
+.moa-note p { color:var(--ink); }
+.moa-buy .moa-error { margin:20px 0 0; padding:14px; border-left:2px solid var(--error); background:var(--page); color:var(--error); }
+.moa-tx { margin-top:14px; }
+.moa-contracts { display:flex; flex-wrap:wrap; gap:8px 20px; margin-top:12px; }
+@keyframes moa-spin { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) { .moa-spinner { animation:none; } }
+@media(max-width:600px) { .moa-sale,.moa-buy { padding:18px 16px; } .moa-steps li { grid-template-columns:28px minmax(0,1fr); gap:10px; } .moa-step-number { width:28px; height:28px; } }

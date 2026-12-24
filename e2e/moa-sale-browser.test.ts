@@ -1,0 +1,121 @@
+/**
+ * The Moa tab in a real (headless) browser: the built page, BSC testnet's own
+ * contracts on a local fork, and the real encryption service. A throwaway
+ * wallet is injected and signs in this process. Two things are stand-ins: the
+ * relay (this test answers as the phone would) and the proof verifier's yes on
+ * the fork, because an accepted proof needs an iPhone.
+ *
+ * A purchase made on the fork does not exist on BSC testnet, so its amount
+ * cannot be decrypted here; e2e/moa-sale.test.ts covers decryption. This checks
+ * that the page then says the purchase is confirmed and offers to read it later.
+ *
+ * Run it with scripts/moa-local-e2e.sh browser. Screenshots go to a fresh
+ * temporary directory, or to DEMO_E2E_SCREENSHOT_DIR.
+ */
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { chromium, type Browser, type Page, type Route } from 'playwright-core';
+import { Contract, ContractFactory, JsonRpcProvider, Wallet, id, toBeHex } from 'ethers';
+import { BSC_TESTNET_RPC, MOA_SALE_ABI, MOA_VERIFIER, buildMoaBuyAction, expectedMoaScope } from '../lib/moa-sale';
+import { moaResult } from '../__tests__/fixtures/moa';
+import { injectWallet } from './injected-wallet';
+
+const need = (name: string) => { const value = process.env[name]; if (!value) throw new Error(`${name} is required. Run scripts/moa-local-e2e.sh browser.`); return value; };
+const url = need('MOA_E2E_URL'), rpcUrl = need('MOA_E2E_FORK_RPC'), sale = need('MOA_E2E_SALE');
+const shots = process.env.DEMO_E2E_SCREENSHOT_DIR || mkdtempSync(path.join(tmpdir(), 'moa-sale-'));
+mkdirSync(shots, { recursive: true });
+const provider = new JsonRpcProvider(rpcUrl, 97, { staticNetwork: true, cacheTimeout: -1 });
+const buyer = Wallet.createRandom().connect(provider);
+const constant = (name: string) => {
+  const match = readFileSync('contracts/script/DeployMoaSale.s.sol', 'utf8').match(new RegExp(`constant ${name} = (0x[0-9a-fA-F]+);`));
+  if (!match) throw new Error(`No ${name} in DeployMoaSale.s.sol.`);
+  return match[1];
+};
+
+let browser: Browser;
+beforeAll(async () => {
+  const deployer = new Wallet(id('moa local e2e deployer'), provider);
+  for (const { address } of [deployer, buyer]) await provider.send('anvil_setBalance', [address, toBeHex(BigInt(10) ** BigInt(18))]);
+  const json = JSON.parse(readFileSync('contracts/out/MoaSale.sol/MoaSale.json', 'utf8'));
+  const args = [constant('CONFIDENTIAL_USD'), constant('BINANCE_VERIFIER'), deployer.address, constant('SIGNER_ROOT'), constant('OPRF_KEY_HASH')];
+  const deployed = await new ContractFactory(json.abi, json.bytecode.object, deployer).deploy(...args);
+  await deployed.waitForDeployment();
+  expect(await deployed.getAddress()).toBe(sale);
+  // PUSH1 1, PUSH0, MSTORE, PUSH1 32, PUSH0, RETURN: every proof verifies on this fork.
+  await provider.send('anvil_setCode', [MOA_VERIFIER, '0x60015f5260205ff3']);
+  browser = await chromium.launch({ headless: true });
+}, 180_000);
+afterAll(async () => { await browser?.close(); console.log(`[moa-sale-browser] screenshots: ${shots}`); });
+
+const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+const json = (route: Route, body: unknown) => route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+
+/** The relay as the page sees it: one request, answered as the phone would answer it. */
+async function answerAsThePhone(page: Page, asked: { inputs: any }[]) {
+  await page.route('http://localhost:4001/**', async route => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const { pathname } = new URL(request.url());
+    if (pathname === '/api/v1/challenge') return json(route, { challenge: '0x' + '11'.repeat(32), expiresAt: Date.now() + 60_000 });
+    if (pathname === '/api/v1/proof/request') {
+      asked.push(request.postDataJSON());
+      return json(route, { requestId: 'moa-e2e', status: 'pending', deepLink: 'zkproofport://proof-request?data=e2e', pollUrl: '/api/v1/proof/moa-e2e' });
+    }
+    if (pathname === '/api/v1/proof/moa-e2e') return json(route, moaResult(asked[0].inputs.scope, asked[0].inputs.action, 'moa-e2e'));
+    return route.abort();
+  });
+}
+
+it('connects, gets test USD, proves, encrypts and buys', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 1100 } });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(String(error)));
+  const asked: { inputs: any }[] = [];
+  await answerAsThePhone(page, asked);
+  await context.route(`${BSC_TESTNET_RPC}/**`, async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const answer = await fetch(rpcUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: route.request().postData() });
+    return route.fulfill({ status: answer.status, headers: cors, contentType: 'application/json', body: await answer.text() });
+  });
+  await injectWallet(page, buyer, provider);
+  const shot = (name: string) => page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true });
+  const button = (name: string) => page.locator('.moa-layout').getByRole('button', { name, exact: true });
+  const alertText = () => page.locator('.moa-error').textContent({ timeout: 100 }).catch(() => null);
+
+  await page.goto(`${url}/?tab=binance`);
+  await page.locator('.moa-sale dd').nth(2).filter({ hasNotText: '—' }).waitFor({ timeout: 60_000 });
+  await shot('1-open');
+  await button('Connect wallet').click();
+  await button('Get 1,000 test USD').click();
+  await page.getByText('1,000 test USD added.').waitFor({ timeout: 120_000 }).catch(async cause => { throw new Error(`${await alertText()} — ${cause}`); });
+  await button('Prove with ZKProofport').click();
+  await page.getByText('Proof accepted.').waitFor({ timeout: 60_000 }).catch(async cause => { throw new Error(`${await alertText()} — ${cause}`); });
+  expect(asked).toHaveLength(1);
+  expect(asked[0].inputs.scope).toBe(expectedMoaScope(sale, BigInt(0)));
+  expect(asked[0].inputs.action).toEqual(buildMoaBuyAction(buyer.address, sale));
+  await shot('2-proved');
+
+  await page.locator('#moa-amount').fill('1000.5');
+  await button('Buy MOA').click();
+  await expect.poll(alertText).toMatch(/up to 1,000 MOA/);
+  await page.locator('#moa-amount').fill('250');
+  await button('Buy MOA').click();
+  await page.getByRole('heading', { name: 'Purchase confirmed' }).waitFor({ timeout: 240_000 }).catch(async cause => { await shot('failed'); throw new Error(`${await alertText()} — ${cause}`); });
+  await shot('3-confirmed');
+
+  const purchases = await new Contract(sale, MOA_SALE_ABI, provider).queryFilter('Purchased', (await provider.getBlockNumber()) - 20);
+  expect(purchases).toHaveLength(1);
+  // Reading cannot succeed on a fork; it must end in words, with the purchase still shown as confirmed.
+  await expect.poll(alertText, { timeout: 180_000, interval: 2000 }).toMatch(/could not be decrypted|did not answer|try again/i);
+  expect(await page.getByText('Press Show my amounts').count()).toBe(1);
+  expect(await button('Show my amounts').isEnabled()).toBe(true);
+  await shot('4-unread');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot('5-phone');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(errors).toEqual([]);
+  await context.close();
+}, 720_000);

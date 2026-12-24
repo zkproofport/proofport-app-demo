@@ -203,7 +203,7 @@ Markets shows the received proof's byte count, abbreviated bytes and public-inpu
 | GIWA | Gotgan: action-authorized dKRW testnet vault | `/?tab=giwa` | `giwa_attestation` |
 | Seed drop | Ssiat: testnet seed drop for GIWA Playground faucet wallets | `/?tab=ssiat` | `dojang_playground` |
 | Human Passport | Townhall: human-only discussion board | `/?tab=passport` | `human_passport_score` |
-| Binance KYC | Moa: example token sale for verified buyers | `/?tab=binance` | `binance_attestation` |
+| Binance KYC | Moa: confidential token sale on BSC testnet (`contracts/README.md`) | `/?tab=binance` | `binance_attestation` |
 | KYC | Common: Coinbase KYC DeFi interface | `/?tab=kyc` | `coinbase_attestation` |
 | Country | Borderless: country blocklist exclusion | `/?tab=country` | `coinbase_country_attestation` |
 | Work email | zk blind: anonymous workplace community | `/?tab=email` | `oidc_domain_attestation` |
@@ -220,8 +220,8 @@ NEXT_PUBLIC_RELAY_URL=https://relay.zkproofport.app
 RELAY_URL=https://relay.zkproofport.app
 ```
 
-Restart the development server after changing these variables. Every demo, Gotgan and Ssiat
-included, calls the relay from the browser through the SDK, as any dApp does;
+Restart the development server after changing these variables. Every demo, Gotgan, Ssiat and
+Moa included, calls the relay from the browser through the SDK, as any dApp does;
 the relay allows every origin. Set both variables to the same relay. These are public URLs, not secrets. Without the
 overrides, local development uses port 4001 and requires a running local relay.
 
@@ -515,11 +515,13 @@ This is part of the ZKProofport project. See parent repository for license terms
 
 ## GIWA integration verification
 
-Run `npm test`, `npm run typecheck`, `npm run build`, and the Foundry tests in `contracts`. After starting the parent Docker stack using `./scripts/dev.sh`, exercise the real HTTP request path:
+Run `npm test`, `npm run typecheck`, `npm run build`, and the Foundry tests in `contracts` (run `npm ci` there first). After starting the parent Docker stack using `./scripts/dev.sh`, exercise the real HTTP request path:
 
 ```sh
 RELAY_URL=http://localhost:4001 npm run test:e2e
 ```
+
+The Moa purchase runs end to end on local chains with `npm run test:e2e:moa`.
 
 For a deployed staging smoke test, use `DEMO_URL=https://stg-demo.zkproofport.app` and `RELAY_URL=https://stg-relay.zkproofport.app`. Both endpoints are required. These tests create real pending requests, check exact typed action delivery and poll the same relay; they do not fabricate mobile proofs or assert a completed deposit. Complete the wallet-driven recording sequence in GIWA-VAULT-DEMO.md before promoting production.
 

@@ -16,7 +16,7 @@ import { DEMOS } from '../lib/demo-catalog';
  * read source text. This renders each tab and reads what comes out.
  */
 /** Text only a dedicated screen renders, so the wrong screen cannot pass for it. */
-const SCREEN_MARKERS: Partial<Record<string, string>> = { giwa: 'Manage vault deposits', ssiat: 'Seeds left in the drop' };
+const SCREEN_MARKERS: Partial<Record<string, string>> = { giwa: 'Manage vault deposits', ssiat: 'Seeds left in the drop', binance: 'MOA community round' };
 
 describe('every tab renders its own screen', () => {
   it('has a marker for every dedicated screen', () => {

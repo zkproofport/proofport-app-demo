@@ -3,10 +3,21 @@ src = "src"
 test = "test"
 out = "out"
 cache_path = "cache"
+libs = []
 solc_version = "0.8.28"
 evm_version = "cancun"
 optimizer = true
 optimizer_runs = 200
+# npm installs these at the versions package-lock.json pins: run `npm ci` here first.
+auto_detect_remappings = false
+remappings = [
+  "@fhevm/forge/=node_modules/@fhevm/forge/src/",
+  "@fhevm/solidity/=node_modules/@fhevm/solidity/",
+  "@openzeppelin/confidential-contracts/=node_modules/@openzeppelin/confidential-contracts/",
+  "@openzeppelin/contracts/=node_modules/@openzeppelin/contracts/",
+  "encrypted-types/=node_modules/encrypted-types/",
+  "forge-std/=node_modules/forge-std/src/",
+]
 
 [fuzz]
 runs = 128

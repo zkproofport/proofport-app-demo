@@ -65,3 +65,15 @@ official GIWA airdrop.
 - `app/components/SsiatLogo.tsx`: theme-aware inline SVG mark and wordmark.
 
 Palette: forest `#1f3a2a`, hanji paper `#f6f1e6`, sprout `#5f9b4c`, seed ochre `#c8923a`.
+
+## Moa
+
+Moa (Masked Order Amounts) is the fictional confidential token sale on BSC
+testnet. Its original mark is three coins around one point. It is not the
+Binance or BNB Chain logo, and the tab shows no third-party logo.
+
+- `moa-app-icon.svg`: square icon, ink background.
+- `moa-app-icon.png`: the same icon at 512 px, rendered from the SVG with
+  macOS `sips -s format png`; used as the mobile proof request's `dappIcon`.
+
+Palette: ink `#26231a`, paper `#f6f1e1`, coin `#ecc65a`.

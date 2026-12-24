@@ -24,7 +24,7 @@ const source = readFileSync(
 
 describe('every demo has its own screen', () => {
   it('names a branch for each demo in the catalog, or gives it a dedicated screen', () => {
-    // Gotgan and Ssiat render their own component (DEDICATED_SCREENS in DemoTabs)
+    // Gotgan, Ssiat and Moa render their own component (DEDICATED_SCREENS in DemoTabs)
     // and never reach DemoExperience.
     const missing = DEMOS.map(demo => demo.id).filter(
       id => !source.includes(`demo.id === '${id}'`) && !DEDICATED_SCREENS[id],

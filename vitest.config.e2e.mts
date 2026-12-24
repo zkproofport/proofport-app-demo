@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 export const SSIAT_CLAIM_E2E = 'e2e/ssiat-claim.test.ts';
+export const MOA_E2E = ['e2e/moa-sale.test.ts', 'e2e/moa-sale-browser.test.ts', 'e2e/moa-live.test.ts'];
 
 /**
  * The tests that need a relay answering over HTTP.
@@ -15,9 +16,13 @@ export const SSIAT_CLAIM_E2E = 'e2e/ssiat-claim.test.ts';
  * refuses to load without SSIAT_E2E_* and failed every plain `npm run test:e2e`
  * run. It has its own command, `npm run test:e2e:ssiat-claim`
  * (vitest.config.ssiat-claim.mts).
+ *
+ * The Moa files need local chains, not a relay: `npm run test:e2e:moa`
+ * (scripts/moa-local-e2e.sh) starts them. `e2e/moa-live.test.ts` spends testnet
+ * BNB and has its own command, scripts/moa-live-e2e.sh.
  */
 export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('.', import.meta.url)) } },
   oxc: { jsx: { runtime: 'automatic', importSource: 'react' } },
-  test: { environment: 'node', include: ['e2e/**/*.test.ts'], exclude: ['**/node_modules/**', SSIAT_CLAIM_E2E] },
+  test: { environment: 'node', include: ['e2e/**/*.test.ts'], exclude: ['**/node_modules/**', SSIAT_CLAIM_E2E, ...MOA_E2E] },
 });

@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
 """
-Break each signer-package and attested_at guard of the demo contracts on
-purpose and check that a Foundry test notices.
+Break each guard of the demo contracts on purpose and check that a Foundry
+test notices.
 
 WHY THIS EXISTS. GiwaDemoVault and SsiatDrop pick one of three verifiers by
 the caller's `signerVariant` (a proof verifies only on the verifier of the
 package that made it) and refuse a statement time `attested_at` outside
 900 s behind / 300 s ahead of the block. A routing slip or an off-by-one in
 the window passes every happy-path test, so each guard is broken here once.
+MoaSale's guards are its proof binding (buyer, contract, round, issuer list,
+OPRF key), the encrypted limit, what is credited, and who may decrypt.
 
 At every step it checks that (1) the substitution matched exactly once,
 (2) `forge test --match-contract <suite>` exits non-zero with at least one
 [FAIL], and (3) the file is restored byte-identical (sha256).
 
-Prerequisite: forge 1.4.3 on PATH ($HOME/.foundry/bin).
+Prerequisites: forge 1.4.3 on PATH ($HOME/.foundry/bin), `npm ci` in contracts/.
 
 Usage (from anywhere in the workspace):
-    python3 proofport-app-demo/scripts/mutate-demo-contract-guards.py
+    python3 proofport-app-demo/scripts/mutate-demo-contract-guards.py [src/MoaSale.sol ...]
+With no path, every contract is mutated.
 
 Exit code is 0 only when every mutation was applied, caught, and reverted.
 """
@@ -44,13 +47,8 @@ if not CONTRACTS.is_dir():
 if not (CONTRACTS / "foundry.toml").is_file():
     sys.exit(f"No Foundry project at {CONTRACTS}.")
 
-SUITES = {
-    "src/GiwaDemoVault.sol": "GiwaDemoVaultTest",
-    "src/SsiatDrop.sol": "SsiatDropTest",
-}
-
-# (name, original, replacement) -- applied to each contract in SUITES.
-MUTATIONS = [
+# (name, original, replacement)
+SIGNER_PACKAGE_MUTATIONS = [
     ("android routed to the standard verifier",
      "if (signerVariant == SIGNER_ANDROID) return VERIFIER_ANDROID;",
      "if (signerVariant == SIGNER_ANDROID) return VERIFIER_STANDARD;"),
@@ -77,6 +75,93 @@ MUTATIONS = [
      ""),
 ]
 
+MOA_SALE_MUTATIONS = [
+    ("proof not bound to the buyer",
+     "if (hashes[2] != buyActionHash(buyer)) revert WrongBuyAction();", ""),
+    ("buy checks a proof for someone other than the caller",
+     "_check(msg.sender, proof, publicInputs);", "_check(tx.origin, proof, publicInputs);"),
+    ("proof not bound to this contract",
+     "if (hashes[1] != domainSeparator()) revert WrongBuyDomain();", ""),
+    ("a plain signal accepted",
+     "if (hashes[0] != bytes32(0)) revert IdentityProofNotAllowed();", ""),
+    ("any issuer list accepted",
+     "if (hashes[3] != signerRoot) revert UntrustedIssuer();", ""),
+    ("any OPRF key accepted",
+     "if (publicInputs[OPRF_KEY_HASH_INDEX] != oprfKeyHash) revert WrongOprfKey();", ""),
+    ("any OPRF domain accepted",
+     "if (publicInputs[OPRF_DOMAIN_INDEX] != oprfName(OPRF_DOMAIN)) revert WrongOprfDomain();", ""),
+    ("any scope accepted",
+     "if (publicInputs[SCOPE_INDEX] != oprfName(roundScope(round))) revert WrongRoundScope(round);", ""),
+    ("one scope for every round",
+     "abi.encode(block.chainid, address(this), round)", "abi.encode(block.chainid, address(this), uint256(0))"),
+    ("aliased field elements accepted",
+     "if (uint256(publicInputs[i]) >= FIELD_MODULUS) revert InvalidPublicInputField(i);", ""),
+    ("the modulus itself accepted",
+     "uint256(publicInputs[i]) >= FIELD_MODULUS", "uint256(publicInputs[i]) > FIELD_MODULUS"),
+    ("wide byte inputs accepted",
+     "if (value > 255) revert InvalidPublicInputByte(i);", ""),
+    ("max age one second longer",
+     "attestedAt + ATTESTED_AT_MAX_AGE < block.timestamp", "attestedAt + ATTESTED_AT_MAX_AGE + 1 < block.timestamp"),
+    ("max age one second shorter",
+     "attestedAt + ATTESTED_AT_MAX_AGE < block.timestamp", "attestedAt + ATTESTED_AT_MAX_AGE <= block.timestamp"),
+    ("max future one second shorter",
+     "attestedAt > block.timestamp + ATTESTED_AT_MAX_FUTURE", "attestedAt >= block.timestamp + ATTESTED_AT_MAX_FUTURE"),
+    ("max future one second longer",
+     "attestedAt > block.timestamp + ATTESTED_AT_MAX_FUTURE", "attestedAt > block.timestamp + ATTESTED_AT_MAX_FUTURE + 1"),
+    ("u64 range check removed",
+     "if (attestedAt > type(uint64).max) revert AttestedAtNotUint64(attestedAt);", ""),
+    ("freshness never checked",
+     "_checkAttestedAt(uint256(publicInputs[ATTESTED_AT_INDEX]));", ""),
+    ("a verifier answering false accepted",
+     "if (!valid) revert InvalidProof();", ""),
+    ("limit ignores earlier purchases",
+     "FHE.sub(LIMIT_PER_ROUND, before)", "FHE.asEuint64(LIMIT_PER_ROUND)"),
+    ("limit excludes its own last unit",
+     "FHE.le(requested,", "FHE.lt(requested,"),
+    ("limit not applied to the payment",
+     "FHE.select(withinLimit, requested, FHE.asEuint64(0))", "requested"),
+    ("limit checked with a sum that can wrap",
+     "FHE.le(requested, FHE.sub(LIMIT_PER_ROUND, before))", "FHE.le(FHE.add(before, requested), LIMIT_PER_ROUND)"),
+    ("tokens credited for what was asked, not paid",
+     "token.mint(msg.sender, paid);", "FHE.allowTransient(toPay, address(token)); token.mint(msg.sender, toPay);"),
+    ("total counts what was asked, not paid",
+     "euint64 total = FHE.add(before, paid);", "euint64 total = FHE.add(before, toPay);"),
+    ("total never stored",
+     "_purchased[nullifier] = total;", ""),
+    ("limit kept per wallet instead of per nullifier",
+     "bytes32 nullifier = _check(msg.sender, proof, publicInputs);",
+     "bytes32 nullifier = bytes32(uint256(uint160(msg.sender))); _check(msg.sender, proof, publicInputs);"),
+    ("operator check removed",
+     "if (!usd.isOperator(msg.sender, address(this))) revert PaymentNotAuthorized();", ""),
+    ("payment sent to the sale instead of the treasury",
+     "usd.confidentialTransferFrom(msg.sender, treasury, toPay)", "usd.confidentialTransferFrom(msg.sender, address(this), toPay)"),
+    ("buyer cannot read the running total",
+     "FHE.allow(total, msg.sender);", ""),
+    ("sale loses access to the running total",
+     "FHE.allowThis(total);", ""),
+    ("running total made public",
+     "FHE.allow(total, msg.sender);", "FHE.allow(total, msg.sender); FHE.makePubliclyDecryptable(total);"),
+    ("buyer cannot read the purchased amount",
+     "FHE.allowThis(paid);", ""),
+    ("zero OPRF key accepted at deployment",
+     " || oprfKeyHash_ == bytes32(0)", ""),
+    ("verifier bytecode check removed",
+     "if (verifier_.code.length == 0) revert ContractNotDeployed(verifier_);", ""),
+]
+
+MOA_TOKEN_MUTATIONS = [
+    ("anyone may mint",
+     "if (msg.sender != sale) revert OnlySale(msg.sender);", ""),
+]
+
+# source file -> (test contract, mutations)
+TARGETS = {
+    "src/GiwaDemoVault.sol": ("GiwaDemoVaultTest", SIGNER_PACKAGE_MUTATIONS),
+    "src/SsiatDrop.sol": ("SsiatDropTest", SIGNER_PACKAGE_MUTATIONS),
+    "src/MoaSale.sol": ("MoaSaleTest", MOA_SALE_MUTATIONS),
+    "src/MoaToken.sol": ("MoaSaleTest", MOA_TOKEN_MUTATIONS),
+}
+
 
 def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -84,12 +169,17 @@ def sha(path: Path) -> str:
 
 def main() -> int:
     failures = 0
-    for rel, suite in SUITES.items():
+    chosen = sys.argv[1:] or list(TARGETS)
+    for rel in chosen:
+        if rel not in TARGETS:
+            sys.exit(f"Unknown contract {rel}. Known: {', '.join(TARGETS)}.")
+    for rel in chosen:
+        suite, mutations = TARGETS[rel]
         path = CONTRACTS / rel
         original = path.read_text()
         digest = sha(path)
         try:
-            for name, old, new in MUTATIONS:
+            for name, old, new in mutations:
                 count = original.count(old)
                 if count != 1:
                     print(f"NOT APPLIED  {rel}: {name} (pattern matched {count} times)")
@@ -116,7 +206,7 @@ def main() -> int:
         if sha(path) != digest:
             print(f"NOT RESTORED {rel}")
             failures += 1
-    total = len(SUITES) * len(MUTATIONS)
+    total = sum(len(TARGETS[rel][1]) for rel in chosen)
     print(f"{total - failures} of {total} mutations applied, caught and reverted.")
     return 0 if failures == 0 else 1
 

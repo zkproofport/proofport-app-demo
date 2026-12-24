@@ -6,6 +6,7 @@ import { DEMOS, type DemoDefinition, type DemoId } from '@/lib/demo-catalog';
 import CircuitDemo from './CircuitDemo';
 import GiwaDemo from './GiwaDemo';
 import SsiatDemo from './SsiatDemo';
+import MoaDemo from './MoaDemo';
 import AppDownloads from './AppDownloads';
 import './demos.css';
 import ZKProofportWordmark from './ZKProofportWordmark';
@@ -53,6 +54,7 @@ const DEFAULT_TAB: Tab = SHOWN_TABS[0];
 export const DEDICATED_SCREENS: Partial<Record<DemoId, { Screen: ComponentType; title: string; icon: { href: string; type: string } }>> = {
   giwa: { Screen: GiwaDemo, title: 'Gotgan — A KYC-gated vault on GIWA', icon: { href: '/brand/gotgan-app-icon.svg', type: 'image/svg+xml' } },
   ssiat: { Screen: SsiatDemo, title: 'Ssiat — A testnet seed drop on GIWA Sepolia', icon: { href: '/brand/ssiat-app-icon.svg', type: 'image/svg+xml' } },
+  binance: { Screen: MoaDemo, title: 'Moa — A confidential token sale on BSC testnet', icon: { href: '/brand/moa-app-icon.svg', type: 'image/svg+xml' } },
 };
 const SHARED_ICON = { href: '/favicon.png', type: 'image/png' };
 

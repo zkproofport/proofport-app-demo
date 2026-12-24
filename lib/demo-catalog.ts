@@ -193,21 +193,21 @@ export const DEMOS: readonly DemoDefinition[] = [
   "tab": "Moa",
   "brand": "Moa",
   "category": "Token sale for verified people",
-  "headline": "Verified buyers. Private amounts.",
-  "description": "Moa, a fictional token sale open to people who completed Binance KYC. Buy a test token without showing which wallet holds your BABT or how much you bought.",
+  "headline": "Verified buyers. Private wallets.",
+  "description": "Moa, a fictional token sale open to people who completed Binance KYC. Prove it without showing which wallet holds your token.",
   "image": 5,
   "imageAlt": "",
   "actionTitle": "Join the sale",
   "actionDescription": "Prove your wallet holds a Binance Account Bound Token (BABT).",
   "credential": "Binance KYC completed (BABT)",
   "hides": "The wallet that holds your BABT",
-  "outcomeTitle": "You can buy MOA.",
+  "outcomeTitle": "You can place an order.",
   "outcomeDescription": "Your proof shows a wallet you control holds a BABT issued by Binance. The wallet address stays private.",
   "outcomeItems": [
     { "title": "Verified condition", "description": "Holds one BABT issued by Binance, confirmed when the proof was made" },
     { "title": "Private information", "description": "The address of the wallet that holds the BABT is not included in the proof." }
   ],
-  "note": "Fictional brand, not affiliated with Binance. The sale contract on BSC testnet checks the proof. MOA and test USD are test tokens with no value.",
+  "note": "Fictional brand, not affiliated with Binance. The proof is checked on BSC testnet. Orders stay on this page: no token is sold and no payment is taken.",
   "experimental": true
 }
 ];

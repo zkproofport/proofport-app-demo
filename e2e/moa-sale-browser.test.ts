@@ -86,7 +86,7 @@ it('connects, gets test USD, proves, encrypts and buys', async () => {
   const button = (name: string) => page.locator('.moa-layout').getByRole('button', { name, exact: true });
   const alertText = () => page.locator('.moa-error').textContent({ timeout: 100 }).catch(() => null);
 
-  await page.goto(`${url}/?tab=binance`);
+  await page.goto(`${url}/?tab=binance&sale=1`);
   await page.locator('.moa-sale dd').nth(2).filter({ hasNotText: '—' }).waitFor({ timeout: 60_000 });
   await shot('1-open');
   await button('Connect wallet').click();

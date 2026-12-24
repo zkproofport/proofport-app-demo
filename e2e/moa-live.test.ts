@@ -71,7 +71,7 @@ it('shields test USD, pays with an encrypted amount, and refuses a made-up proof
   const orAlert = async (cause: unknown): Promise<never> => { await shot('failed'); throw new Error(`${await alertText()} — ${cause}\n${calls.join('\n')}`); };
   const myUsd = page.locator('[aria-label="Your amounts"] dd').nth(1);
 
-  await page.goto(`${url}/?tab=binance`);
+  await page.goto(`${url}/?tab=binance&sale=1`);
   await page.locator('.moa-sale dd').nth(2).filter({ hasNotText: '—' }).waitFor({ timeout: 60_000 });
   await button('Connect wallet').click();
   await button('Get 1,000 test USD').click();

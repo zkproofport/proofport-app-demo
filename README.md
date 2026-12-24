@@ -203,7 +203,7 @@ Markets shows the received proof's byte count, abbreviated bytes and public-inpu
 | GIWA | Gotgan: action-authorized dKRW testnet vault | `/?tab=giwa` | `giwa_attestation` |
 | Seed drop | Ssiat: testnet seed drop for GIWA Playground faucet wallets | `/?tab=ssiat` | `dojang_playground` |
 | Human Passport | Townhall: human-only discussion board | `/?tab=passport` | `human_passport_score` |
-| Binance KYC | Moa: confidential token sale on BSC testnet (`contracts/README.md`) | `/?tab=binance` | `binance_attestation` |
+| Binance KYC | Moa: example token sale for verified buyers; the purchase on BSC testnet (`contracts/README.md`) is at `/?tab=binance&sale=1` | `/?tab=binance` | `binance_attestation` |
 | KYC | Common: Coinbase KYC DeFi interface | `/?tab=kyc` | `coinbase_attestation` |
 | Country | Borderless: country blocklist exclusion | `/?tab=country` | `coinbase_country_attestation` |
 | Work email | zk blind: anonymous workplace community | `/?tab=email` | `oidc_domain_attestation` |

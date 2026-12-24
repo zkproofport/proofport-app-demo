@@ -69,9 +69,8 @@ afterEach(async () => {
 const sent = () => external.create.mock.calls.map(([circuit, inputs]) => ({ circuit, scope: inputs.scope }));
 
 describe('every demo card sends its own scope, the same one each time', () => {
-  // Gotgan, Ssiat and Moa have screens of their own whose scope a contract decides.
-  const DEDICATED: DemoId[] = ['giwa', 'ssiat', 'binance'];
-  const cards = DEMOS.filter(demo => !DEDICATED.includes(demo.id));
+  // Gotgan and Ssiat have screens of their own whose scope a contract decides.
+  const cards = DEMOS.filter(demo => demo.id !== 'giwa' && demo.id !== 'ssiat');
   it.each(cards.map(demo => demo.id))('%s', async id => {
     const demo = demoById(id)!;
     await render(<CircuitDemo demo={demo} />);

@@ -75,7 +75,7 @@ describe('the first render (what the server sends)', () => {
 // too). The real screens are rendered in every-tab-renders.test.tsx.
 vi.mock('../app/components/GiwaDemo', () => ({ default: () => <p data-screen="giwa">gotgan-screen</p> }));
 vi.mock('../app/components/SsiatDemo', () => ({ default: () => <p data-screen="ssiat">ssiat-screen</p> }));
-vi.mock('../app/components/MoaDemo', () => ({ default: () => <p data-screen="binance">moa-screen</p> }));
+vi.mock('../app/components/MoaTab', () => ({ default: () => <p data-screen="binance">moa-screen</p> }));
 vi.mock('../app/components/CircuitDemo', () => ({ default: ({ demo }: { demo: { id: string } }) => <p data-screen={demo.id}>{`${demo.id}-screen`}</p> }));
 vi.mock('../app/components/AppDownloads', () => ({ default: () => null }));
 

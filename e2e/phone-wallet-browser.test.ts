@@ -27,11 +27,11 @@ beforeAll(async () => { browser = await chromium.launch({ headless: true }); });
 afterAll(async () => { await browser?.close(); console.log(`[phone-wallet] screenshots: ${shots}`); });
 
 const DEMOS = [
-  { tab: 'binance', button: 'Connect wallet', chain: 97 },
-  { tab: 'giwa', button: 'Connect operational wallet', chain: 91342 },
-  { tab: 'ssiat', button: 'Connect recipient wallet', chain: 91342 },
+  { tab: 'binance', query: '&sale=1', button: 'Connect wallet', chain: 97 },
+  { tab: 'giwa', query: '', button: 'Connect operational wallet', chain: 91342 },
+  { tab: 'ssiat', query: '', button: 'Connect recipient wallet', chain: 91342 },
 ];
-describe.each(DEMOS)('$tab on an iPhone browser', ({ tab, button, chain }) => {
+describe.each(DEMOS)('$tab on an iPhone browser', ({ tab, query, button, chain }) => {
   it.each([['already has the network', true], ['has to add the network', false]])('connects a wallet app that %s', async (_name, has) => {
     const wallet = Wallet.createRandom();
     const phone = await phoneWallet(WALLETCONNECT_PROJECT_ID, wallet, has ? [1, chain] : [1]);
@@ -48,7 +48,7 @@ describe.each(DEMOS)('$tab on an iPhone browser', ({ tab, button, chain }) => {
         (window as any).opened = [];
         window.open = ((url: string) => { (window as any).opened.push(String(url)); return null; }) as typeof window.open;
       });
-      await page.goto(`${origin}/?tab=${tab}`);
+      await page.goto(`${origin}/?tab=${tab}${query}`);
       expect(await page.evaluate(() => 'ethereum' in window)).toBe(false);
       const shot = (name: string) => page.screenshot({ path: path.join(shots, `${tab}-${has ? 'has' : 'adds'}-${name}.png`) });
       await page.locator(`#content-${tab}`).getByRole('button', { name: button, exact: true }).last().click();

@@ -47,7 +47,7 @@ case "$target" in
     CHAIN=97
     script=script/DeployMoaSale.s.sol:DeployMoaSale
     record=DeployMoaSale.s.sol
-    reads=("token()(address)" "usd()(address)" "verifier()(address)" "treasury()(address)" "signerRoot()(bytes32)" "oprfKeyHash()(bytes32)" "OPRF_DOMAIN()(string)" "PUBLIC_INPUT_COUNT()(uint256)" "LIMIT_PER_ROUND()(uint64)" "ROUND_LENGTH()(uint256)" "startedAt()(uint256)" "domainSeparator()(bytes32)")
+    reads=("token()(address)" "usd()(address)" "verifierStandard()(address)" "verifierAndroid()(address)" "verifierAndroidFactory()(address)" "treasury()(address)" "signerRoot()(bytes32)" "oprfKeyHash()(bytes32)" "OPRF_DOMAIN()(string)" "PUBLIC_INPUT_COUNT()(uint256)" "LIMIT_PER_ROUND()(uint64)" "ROUND_LENGTH()(uint256)" "startedAt()(uint256)" "domainSeparator()(bytes32)")
     ;;
   *)
     echo "Unknown contract '$target'. Known: giwa-vault, ssiat-drop, moa-sale." >&2

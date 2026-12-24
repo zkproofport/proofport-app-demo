@@ -271,16 +271,22 @@ and a broadcast claim are covered by `e2e/ssiat-claim.test.ts`, not by these tes
 
 # Moa confidential token sale (BSC testnet)
 
-Current deployment, 2026-12-24 KST: sale `0xF9be72dBf5de34aDC8C5B84Cdc04b97f01E39a50`,
-token `0x42255A2167080e5357Afa6cfF2E0663ee37fEf8e` (chain 97), transaction
-`0x2b02d6656df7983a0858b442fde740b7ce509ab3c6f2b82161357a658bba82be`, status 1,
-block 150361733, deployer and treasury `0xEc471881bA1a2d556a17330636882E0A222Ab949`,
+Current deployment, 2026-12-25 KST: sale `0x191194e58d4fC92a02E703329d755EC4cc029113`,
+token `0x0B7a1Ab46c24DC97723bE0AB4BBdBb43eDfF6039` (chain 97), transaction
+`0xc2e772dad69c47272bdbf9db9f17fb6be6353ca331ae83c5e81bbc2d8f871030`, status 1,
+block 150371767, deployer and treasury `0xEc471881bA1a2d556a17330636882E0A222Ab949`,
 deployed with `scripts/deploy-demo-contract.sh moa-sale --broadcast`. RPC
-readback: `usd()`, `verifier()`, `signerRoot()`, `oprfKeyHash()` and
-`OPRF_DOMAIN()` equal the table below; `startedAt()` 1798123531,
-`domainSeparator()` `0x4ad09f03e95a0d7f3dcc7bc3579cf57bbd8261a03b570063ec50622413a3509f`.
+readback: `usd()`, `verifierFor(0)`, `verifierFor(1)`, `verifierFor(2)`,
+`signerRoot()`, `oprfKeyHash()` and `OPRF_DOMAIN()` equal the table below;
+`startedAt()` 1798128054,
+`domainSeparator()` `0xc90b1f794893ae121cb868971adb04b8b9e495627b7cb3591a8ef6bd2d2cdc44`.
 The runtime code of both contracts equals this source's build outside the
 immutables.
+
+It replaces the sale of 2026-12-24, `0xF9be72dBf5de34aDC8C5B84Cdc04b97f01E39a50`,
+which had one verifier (iPhone) and sold nothing. That sale is the only minter of
+its token, `0x42255A2167080e5357Afa6cfF2E0663ee37fEf8e`, so the two tokens are
+separate and the demo uses the current one only.
 
 Moa (Masked Order Amounts) is a fictional brand. `MoaSale` sells `MOA`, a valueless
 test token, for confidential test USD, one for one, to people who prove with a
@@ -292,7 +298,9 @@ does.
 | Setting | Value |
 | --- | --- |
 | Network | BSC testnet, chain ID `97` (`31337` for local tests; any other chain is refused) |
-| Verifier (`binance_attestation`, iPhone package) | `0x07fbD7Ec04a30e52bcF63d7BEB89af7248e21446` (`circuits/deployments/97/BinanceAttestation.json`) |
+| Verifier, `signerVariant` 0 (iPhone) | `0x07fbD7Ec04a30e52bcF63d7BEB89af7248e21446` (`circuits/deployments/97/BinanceAttestation.json`) |
+| Verifier, `signerVariant` 1 (Android) | `0xE67D6164CB401f0755C288d79eE8408955557542` (`BinanceAttestationAndroid.json`) |
+| Verifier, `signerVariant` 2 (Android, factory-provisioned key) | `0x4502104005440668Bb05221Dd0CD7cF05f1eC0C2` (`BinanceAttestationAndroidFactory.json`) |
 | Payment | Confidential USDC (Mock) `0xbD875FBC6048461f703691793049Da082CeF9e78`, ERC-7984, 6 decimals; it wraps the freely mintable USDCMock `0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC` one for one |
 | Signer root | `0xb946b9871beba76f671c96ac51af6b36a884695bb4a4d43b4951601ce773d9ba` (core's `BINANCE_SIGNER_SET.root`) |
 | OPRF key hash | `0x2017e23a0f09fa9fcf236e18814ae9d2456a566a93eb9b711a31a30880984662` (core's staging key for `binance_attestation`) |
@@ -308,6 +316,12 @@ does.
   action `Buy(address buyer)`. `buy` takes the caller as the buyer, so a copied
   proof is refused from any other wallet (`WrongBuyAction`). The buyer may use a
   proof again while it is fresh; every purchase counts against the limit.
+- **iPhone and Android.** `buy` and `verifyBuyer` take `uint8 signerVariant`, the
+  app package that made the proof, and it only chooses the verifier. Any value
+  other than 0, 1 or 2 reverts with `UnknownSignerVariant(value)`. The three
+  circuits publish the same 133 inputs in the same order and derive the nullifier
+  the same way, from the BABT wallet, the OPRF domain and the scope, so one BABT
+  has one limit whichever phone makes the proof.
 - **The limit is per person and round, not per wallet.** `roundScope(round)` is
   `moa-sale:v1:<64 lowercase hex of keccak256(abi.encode(chainId, sale, round))>`
   and does not depend on the buying wallet, so one BABT has one nullifier per
@@ -323,7 +337,7 @@ does.
 - **Who can decrypt.** The buyer: their MOA, their test USD, the amount of each
   purchase, and the running total of their nullifier (only the wallet of its
   latest purchase). The treasury: what each payment moved.
-- `verifyBuyer(buyer, proof, publicInputs)` runs every proof check as a read-only
+- `verifyBuyer(buyer, signerVariant, proof, publicInputs)` runs every proof check as a read-only
   preflight and returns the nullifier.
 
 ## Changing the OPRF key
@@ -366,12 +380,12 @@ cd .. && npm run test:e2e:moa
 ```
 
 `MoaSaleTest` runs on a local encryption stack that can decrypt, with a verifier
-double. `MoaSaleForkTest` runs on a fork of BSC testnet with its own confidential
-USDC, encryption contracts and deployed verifier. `npm run test:e2e:moa`
+double for each signer package. `MoaSaleForkTest` runs on a fork of BSC testnet with its own confidential
+USDC, encryption contracts and deployed verifiers. `npm run test:e2e:moa`
 (`scripts/moa-local-e2e.sh`) buys through the page's library on a local node, then
 through the built page in a headless browser on a local fork, with the testnet's
 real encryption service. The verifier's yes is a stand-in in all of them, because
-an accepted proof comes from an iPhone.
+an accepted proof comes from a phone.
 
 `scripts/moa-live-e2e.sh <demo url>` opens a deployed page with a throwaway
 wallet on BSC testnet: it gets test USD, decrypts the balance, pays with an

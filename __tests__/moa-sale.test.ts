@@ -2,14 +2,15 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Interface, TypedDataEncoder } from 'ethers';
 import { BINANCE_ATTESTATION_PUBLIC_INPUT_COUNT, BINANCE_ATTESTATION_PUBLIC_INPUT_LAYOUT as BINANCE, BINANCE_SIGNER_SET, getPinnedOprfKeyHash } from '@zkproofport-app/core';
-import { getPinnedVerifier, type RelayProofResult } from '@zkproofport-app/sdk';
+import { getPinnedVariantVerifier, getPinnedVerifier, signerVariantsOf, type RelayProofResult } from '@zkproofport-app/sdk';
 import {
-  MOA_CIRCUIT, MOA_LIMIT, MOA_PROOF_ERRORS, MOA_PROOF_LIFETIME_SECONDS, MOA_SALE_ABI, MOA_SALE_ADDRESS, MOA_VERIFIER, TEST_USD_AMOUNT,
+  MOA_CIRCUIT, MOA_LIMIT, MOA_PROOF_ERRORS, MOA_PROOF_LIFETIME_SECONDS, MOA_SALE_ABI, MOA_SALE_ADDRESS, MOA_SIGNER_VARIANTS, MOA_VERIFIERS, TEST_USD_AMOUNT,
   assertExpectedSale, buildMoaBuyAction, displayAmount, expectedMoaScope, moaErrorMessage, moaSaleAddress, parseMoaAmount,
   prepareMoaBuyerProof, purchasedAmountHandle, type SalePins,
 } from '../lib/moa-sale';
 import { DEMO_OPRF_DOMAIN, oprfEnvironmentForChain } from '../lib/oprf';
-import { field, proofHex } from './fixtures/card-proofs';
+import { signerVariantArgument } from '../lib/verifier-deployments';
+import { field } from './fixtures/card-proofs';
 import { buyAction, MOA_SIGNER_ROOT, MOA_TEST_BUYER, MOA_TEST_NULLIFIER, MOA_TEST_SALE, moaResult } from './fixtures/moa';
 
 /**
@@ -46,9 +47,19 @@ describe('the page and the contract agree', () => {
     expect(Number(constant(sale, 'ATTESTED_AT_INDEX'))).toBe(BINANCE.ATTESTED_AT);
     expect(Number(constant(sale, 'OPRF_KEY_HASH_INDEX'))).toBe(BINANCE.OPRF_KEY_HASH);
   });
-  it('the deploy script pins core\'s verifier, issuer list and key', () => {
-    expect(constant(deploy, 'BINANCE_VERIFIER').toLowerCase()).toBe(getPinnedVerifier(MOA_CIRCUIT, 97).address.toLowerCase());
-    expect(MOA_VERIFIER.toLowerCase()).toBe(getPinnedVerifier(MOA_CIRCUIT, 97).address.toLowerCase());
+  it('the deploy script pins core\'s verifiers, issuer list and key', () => {
+    // Every package core knows, each at the argument the page sends and the contract's own number for it.
+    expect([...signerVariantsOf(MOA_CIRCUIT)].sort()).toEqual([...MOA_SIGNER_VARIANTS].sort());
+    const names = { standard: 'STANDARD', android: 'ANDROID', android_factory: 'ANDROID_FACTORY' };
+    MOA_SIGNER_VARIANTS.forEach((variant, index) => {
+      const pinned = getPinnedVariantVerifier(MOA_CIRCUIT, variant, 97).address.toLowerCase();
+      expect(constant(deploy, `VERIFIER_${names[variant]}`).toLowerCase(), variant).toBe(pinned);
+      expect(MOA_VERIFIERS[index].toLowerCase(), variant).toBe(pinned);
+      expect(Number(constant(sale, `SIGNER_${names[variant]}`)), variant).toBe(index);
+      expect(signerVariantArgument(variant)).toBe(index);
+    });
+    expect(new Set(MOA_VERIFIERS).size).toBe(3);
+    expect(MOA_VERIFIERS[0].toLowerCase()).toBe(getPinnedVerifier(MOA_CIRCUIT, 97).address.toLowerCase());
     expect(constant(deploy, 'SIGNER_ROOT')).toBe(BINANCE_SIGNER_SET.root);
     expect(BINANCE_SIGNER_SET.root).toBe(MOA_SIGNER_ROOT);
     expect(constant(deploy, 'OPRF_KEY_HASH')).toBe(getPinnedOprfKeyHash(oprfEnvironmentForChain(97), MOA_CIRCUIT));
@@ -95,15 +106,16 @@ describe('scope and action', () => {
 
 describe('the contract is the expected sale', () => {
   const action = buyAction();
-  const expected = { scope, action, oprfDomain: DEMO_OPRF_DOMAIN, oprfKeyHash: '0x' + '20'.repeat(32), verifier: MOA_VERIFIER };
+  const expected = { scope, action, oprfDomain: DEMO_OPRF_DOMAIN, oprfKeyHash: '0x' + '20'.repeat(32), verifiers: MOA_VERIFIERS };
   const pins: SalePins = {
     scope, domainHash: TypedDataEncoder.hashDomain(action.domain), actionHash: TypedDataEncoder.hashStruct('Buy', action.types, action.message),
-    oprfDomain: DEMO_OPRF_DOMAIN, oprfKeyHash: expected.oprfKeyHash, verifier: MOA_VERIFIER, signerRoot: MOA_SIGNER_ROOT, limit: MOA_LIMIT,
+    oprfDomain: DEMO_OPRF_DOMAIN, oprfKeyHash: expected.oprfKeyHash, verifiers: MOA_VERIFIERS, signerRoot: MOA_SIGNER_ROOT, limit: MOA_LIMIT,
   };
   it('accepts it', () => expect(() => assertExpectedSale(pins, expected)).not.toThrow());
   it.each([
     ['scope', scope.slice(0, -1) + (scope.endsWith('0') ? '1' : '0')], ['domainHash', '0x' + '01'.repeat(32)], ['actionHash', undefined], ['oprfDomain', 'demo.zkproofport.app '],
-    ['oprfKeyHash', '0x' + '21'.repeat(32)], ['verifier', MOA_TEST_BUYER], ['signerRoot', '0x' + '00'.repeat(32)], ['limit', MOA_LIMIT + B(1)],
+    ['oprfKeyHash', '0x' + '21'.repeat(32)], ['verifiers', []], ['verifiers', MOA_VERIFIERS.slice(0, 2)], ['verifiers', [...MOA_VERIFIERS].reverse()],
+    ['verifiers', [MOA_TEST_BUYER, ...MOA_VERIFIERS.slice(1)]], ['verifiers', [...MOA_VERIFIERS.slice(0, 2), MOA_VERIFIERS[1]]], ['signerRoot', '0x' + '00'.repeat(32)], ['limit', MOA_LIMIT + B(1)],
   ] as const)('refuses another %s', (key, value) => {
     expect(() => assertExpectedSale({ ...pins, [key]: value }, expected)).toThrow(/not the Moa sale/);
   });
@@ -138,9 +150,21 @@ describe('a returned proof', () => {
     ['another chain in the action', moaResult(scope, buyAction(MOA_TEST_BUYER, MOA_TEST_SALE, 56)), /different app or contract/],
     ['the next round', moaResult(expectedMoaScope(MOA_TEST_SALE, B(1))), /different sale round/],
   ] as const)('with %s is refused', (_name, result, message) => { expect(() => prepare(result as RelayProofResult)).toThrow(message); });
-  it('made by another signer package is refused', () => {
-    const result = moaResult(scope); result.signerVariant = 'android' as never; result.proof = proofHex(MOA_CIRCUIT);
-    expect(() => prepare(result)).toThrow();
+  it.each([['standard', 0], ['android', 1], ['android_factory', 2]] as const)('made by the %s package goes to verifier %i, with the same nullifier', (variant, argument) => {
+    const result = moaResult(scope, buyAction(), 'current-request', variant);
+    expect(result.verifierAddress!.toLowerCase()).toBe(MOA_VERIFIERS[argument].toLowerCase());
+    expect(prepare(result)).toMatchObject({ signerVariant: argument, nullifier: MOA_TEST_NULLIFIER });
+  });
+  it('checked by another package\'s verifier is refused', () => {
+    for (const variant of MOA_SIGNER_VARIANTS) for (const other of MOA_VERIFIERS) {
+      const result = moaResult(scope, buyAction(), 'current-request', variant);
+      if (other === result.verifierAddress) continue;
+      result.verifierAddress = other;
+      expect(() => prepare(result)).toThrow(/verifier on BSC testnet/);
+    }
+  });
+  it.each(['ios', 'Android', '', 'constructor', '안드로이드'])('naming the unknown package %j is refused', claimed => {
+    expect(() => prepare(change(result => { result.signerVariant = claimed as never; }))).toThrow();
   });
 });
 

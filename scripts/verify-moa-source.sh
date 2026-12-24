@@ -37,7 +37,7 @@ sale=$(jq -r '[.transactions[] | select(.transactionType=="CREATE" and .contract
 token=$(cast call "$sale" 'token()(address)' --rpc-url "$RPC")
 args=()
 while IFS= read -r value; do args+=("$value"); done < <(jq -r '[.transactions[] | select(.contractName=="MoaSale")][0].arguments[]' "$RUN")
-encoded=$(cast abi-encode 'constructor(address,address,address,bytes32,bytes32)' "${args[@]}")
+encoded=$(cast abi-encode 'constructor(address,address,address,address,address,bytes32,bytes32)' "${args[@]}")
 
 cd "$DEMO/contracts"
 forge verify-contract "$sale" src/MoaSale.sol:MoaSale --chain 97 --constructor-args "$encoded" --watch "${flags[@]}"

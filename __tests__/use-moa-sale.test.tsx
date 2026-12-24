@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { Interface, TypedDataEncoder, ZeroHash } from 'ethers';
 import { getPinnedOprfKeyHash, getPinnedVerifier, type RelayProofResult } from '@zkproofport-app/sdk';
 import MoaDemo from '../app/components/MoaDemo';
-import { MOA_LIMIT, MOA_SALE_ABI, MOA_VERIFIER, expectedMoaScope } from '../lib/moa-sale';
+import { MOA_LIMIT, MOA_SALE_ABI, MOA_VERIFIERS, expectedMoaScope } from '../lib/moa-sale';
 import { networkName, verifierLink } from '../lib/demo-policy';
 import { DEMO_OPRF_DOMAIN } from '../lib/oprf';
 import { cardResult } from './fixtures/card-proofs';
@@ -94,7 +94,7 @@ beforeEach(async () => {
     [`${SALE}.token`]: answer(TOKEN), [`${SALE}.usd`]: answer(USD), [`${SALE}.currentRound`]: answer(B(3)), [`${SALE}.roundEndsAt`]: answer(B(1800000000)),
     [`${SALE}.roundScope`]: answer(scope), [`${SALE}.domainSeparator`]: answer(TypedDataEncoder.hashDomain(action.domain)),
     [`${SALE}.buyActionHash`]: answer(TypedDataEncoder.hashStruct('Buy', action.types, action.message)), [`${SALE}.OPRF_DOMAIN`]: answer(DEMO_OPRF_DOMAIN),
-    [`${SALE}.oprfKeyHash`]: answer(getPinnedOprfKeyHash('staging', 'binance_attestation')), [`${SALE}.verifier`]: answer(MOA_VERIFIER),
+    [`${SALE}.oprfKeyHash`]: answer(getPinnedOprfKeyHash('staging', 'binance_attestation')), [`${SALE}.verifierFor`]: vi.fn(async (variant: number) => MOA_VERIFIERS[variant]),
     [`${SALE}.signerRoot`]: answer(MOA_SIGNER_ROOT), [`${SALE}.LIMIT_PER_ROUND`]: answer(MOA_LIMIT), [`${SALE}.verifyBuyer`]: answer(MOA_TEST_NULLIFIER),
     [`${SALE}.purchasedBy`]: answer(ZeroHash), [`${SALE}.canReadPurchased`]: answer(true),
     [`${TOKEN}.confidentialBalanceOf`]: answer(H.moa), [`${USD}.confidentialBalanceOf`]: answer(H.usd), [`${USD}.isOperator`]: answer(false),
@@ -196,11 +196,11 @@ describe('the proof request', () => {
     expect(x.create).toHaveBeenCalledExactlyOnceWith('binance_attestation', { scope, oprfDomain: DEMO_OPRF_DOMAIN, action: buyAction() }, expect.objectContaining({ dappName: 'Moa' }));
     expect(x.create.mock.calls[0][2]).not.toHaveProperty('returnScheme');
     expect(x.reads[`${SALE}.roundScope`]).toHaveBeenCalledWith(B(3), { blockTag: 100 });
-    expect(x.reads[`${SALE}.verifyBuyer`]).toHaveBeenCalledWith(BUYER, expect.any(String), expect.any(Array));
+    expect(x.reads[`${SALE}.verifyBuyer`]).toHaveBeenCalledWith(BUYER, 0, expect.any(String), expect.any(Array));
     expect(text()).toContain('1,000 MOA');
   });
   it.each([
-    ['oprfKeyHash', '0x' + '22'.repeat(32)], ['OPRF_DOMAIN', 'x'], ['signerRoot', ZeroHash], ['verifier', OTHER], ['LIMIT_PER_ROUND', B(1)], ['roundScope', 'moa-sale:v1:' + '0'.repeat(64)],
+    ['oprfKeyHash', '0x' + '22'.repeat(32)], ['OPRF_DOMAIN', 'x'], ['signerRoot', ZeroHash], ['verifierFor', OTHER], ['LIMIT_PER_ROUND', B(1)], ['roundScope', 'moa-sale:v1:' + '0'.repeat(64)],
   ] as const)('is not sent to a sale with another %s', async (name, value) => {
     x.reads[`${SALE}.${name}`].mockResolvedValue(value);
     await connect(); await press('Prove with ZKProofport');
@@ -259,9 +259,9 @@ describe('a purchase', () => {
     expect(operator).toBe(SALE);
     expect(until - before).toBeGreaterThanOrEqual(3600); expect(until - before).toBeLessThan(3610);
     expect(x.encrypt).toHaveBeenCalledExactlyOnceWith(B(250e6), SALE, BUYER);
-    const [handle, inputProof, proof, inputs, options] = x.sends[`${SALE}.buy`].mock.calls[0];
+    const [handle, inputProof, signerVariant, proof, inputs, options] = x.sends[`${SALE}.buy`].mock.calls[0];
     expect([handle, inputProof, options]).toEqual([H.input, '0x0102', { chainId: 97 }]);
-    expect(proof).toMatch(/^0x/); expect(inputs).toHaveLength(133);
+    expect(signerVariant).toBe(0); expect(proof).toMatch(/^0x/); expect(inputs).toHaveLength(133);
     // The typed amount leaves the page only as an argument of the encryption.
     expect(JSON.stringify([proof, inputs.slice(0, 132)])).not.toContain((250e6).toString(16).padStart(64, '0'));
     expect(x.reveal.mock.calls[0][1]).toEqual([TOKEN, USD, SALE]);
@@ -360,6 +360,20 @@ describe('reading amounts', () => {
     await buy('250');
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(x.reads[`${TOKEN}.confidentialBalanceOf`].mock.calls).toEqual([[BUYER, { blockTag: 100 }]]);
+    expect(text()).toContain('You bought 250 MOA');
+  });
+});
+
+describe('a proof from an Android phone', () => {
+  it.each([['android', 1], ['android_factory', 2]] as const)('of the %s package is checked and bought with argument %i', async (variant, argument) => {
+    x.poll.mockResolvedValue(moaResult(scope, buyAction(), 'current-request', variant));
+    await prove(); await buy('250');
+    expect(alert()).toBe('');
+    const checks = x.reads[`${SALE}.verifyBuyer`].mock.calls;
+    expect(checks.length).toBeGreaterThan(1);
+    for (const call of checks) expect(call[1]).toBe(argument);
+    expect(x.sends[`${SALE}.buy`]).toHaveBeenCalledTimes(1);
+    expect(x.sends[`${SALE}.buy`].mock.calls[0][2]).toBe(argument);
     expect(text()).toContain('You bought 250 MOA');
   });
 });

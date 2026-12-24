@@ -16,9 +16,11 @@ import { BINANCE_ATTESTATION_PUBLIC_INPUT_COUNT, BINANCE_ATTESTATION_PUBLIC_INPU
 import { DEMO_OPRF_DOMAIN } from '../lib/oprf';
 import { moaEncryptionFrom, type MoaEncryption } from '../lib/moa-encryption';
 import {
-  CONFIDENTIAL_TOKEN_ABI, MOA_CIRCUIT, MOA_LIMIT, MOA_SALE_ABI, TEST_CASH_ABI, assertExpectedSale, buildMoaBuyAction, expectedMoaScope,
+  CONFIDENTIAL_TOKEN_ABI, MOA_CIRCUIT, MOA_LIMIT, MOA_SALE_ABI, MOA_SIGNER_VARIANTS, TEST_CASH_ABI, assertExpectedSale, buildMoaBuyAction, expectedMoaScope,
   moaErrorName, parseMoaAmount, purchasedAmountHandle,
 } from '../lib/moa-sale';
+import type { SignerVariant } from '@zkproofport-app/sdk';
+import { signerVariantArgument } from '../lib/verifier-deployments';
 
 const rpcUrl = process.env.MOA_E2E_RPC;
 if (!rpcUrl) throw new Error('MOA_E2E_RPC is required. Run scripts/moa-local-e2e.sh contract, which starts the chain.');
@@ -74,9 +76,9 @@ async function proofFor(buyer: string, nullifier: string): Promise<string[]> {
   return inputs;
 }
 /** Buys and returns what the receipt says was bought, decrypted by the buyer. */
-async function buy(buyer: Buyer, typed: string, inputs: string[]): Promise<bigint> {
+async function buy(buyer: Buyer, typed: string, inputs: string[], variant: SignerVariant = 'standard'): Promise<bigint> {
   const { handle, inputProof } = await buyer.service.encrypt(parseMoaAmount(typed), sale, buyer.address);
-  const receipt = await mined(new Contract(sale, MOA_SALE_ABI, buyer.wallet).buy(handle, inputProof, PROOF, inputs));
+  const receipt = await mined(new Contract(sale, MOA_SALE_ABI, buyer.wallet).buy(handle, inputProof, signerVariantArgument(variant), PROOF, inputs));
   const [amount] = await buyer.service.reveal([{ handle: purchasedAmountHandle(receipt, sale, buyer.address), contract: sale }], [token, usd, sale]);
   return amount;
 }
@@ -98,16 +100,17 @@ beforeAll(async () => {
   treasury = await person();
   cash = await deploy(deployer, 'MoaDoubles', 'LocalUsd');
   usd = await deploy(deployer, 'MoaDoubles', 'LocalConfidentialUsd', [cash]);
-  const verifier = await deploy(deployer, 'MoaDoubles', 'BinanceVerifierDouble');
-  sale = await deploy(deployer, 'MoaSale', 'MoaSale', [usd, verifier, treasury.address, BINANCE_SIGNER_SET.root, KEY_HASH]);
+  const verifiers = [];
+  for (let i = 0; i < MOA_SIGNER_VARIANTS.length; i++) verifiers.push(await deploy(deployer, 'MoaDoubles', 'BinanceVerifierDouble'));
+  sale = await deploy(deployer, 'MoaSale', 'MoaSale', [usd, ...verifiers, treasury.address, BINANCE_SIGNER_SET.root, KEY_HASH]);
   const reader = new Contract(sale, MOA_SALE_ABI, provider);
   token = await reader.token();
   // The same check the page makes before it asks for a proof.
   const buyer = Wallet.createRandom().address;
   assertExpectedSale({
     scope: await reader.roundScope(0), domainHash: await reader.domainSeparator(), actionHash: await reader.buyActionHash(buyer), oprfDomain: await reader.OPRF_DOMAIN(),
-    oprfKeyHash: await reader.oprfKeyHash(), verifier: await reader.verifier(), signerRoot: await reader.signerRoot(), limit: await reader.LIMIT_PER_ROUND(),
-  }, { scope: expectedMoaScope(sale, BigInt(0), CHAIN), action: buildMoaBuyAction(buyer, sale, CHAIN), oprfDomain: DEMO_OPRF_DOMAIN, oprfKeyHash: KEY_HASH, verifier });
+    oprfKeyHash: await reader.oprfKeyHash(), verifiers: await Promise.all(MOA_SIGNER_VARIANTS.map(variant => reader.verifierFor(signerVariantArgument(variant)))), signerRoot: await reader.signerRoot(), limit: await reader.LIMIT_PER_ROUND(),
+  }, { scope: expectedMoaScope(sale, BigInt(0), CHAIN), action: buildMoaBuyAction(buyer, sale, CHAIN), oprfDomain: DEMO_OPRF_DOMAIN, oprfKeyHash: KEY_HASH, verifiers });
 }, 60_000);
 
 describe('buying MOA', () => {
@@ -136,6 +139,20 @@ describe('buying MOA', () => {
     await expect(figures(first, nullifier(2))).rejects.toThrow();
   }, 120_000);
 
+  it('the limit follows the BABT, not the kind of phone', async () => {
+    const buyer = await person();
+    await fund(buyer, units(2000));
+    const inputs = await proofFor(buyer.address, nullifier(7));
+    expect(await buy(buyer, '600', inputs, 'standard')).toBe(units(600));
+    expect(await buy(buyer, '401', inputs, 'android')).toBe(BigInt(0));
+    expect(await buy(buyer, '300', inputs, 'android')).toBe(units(300));
+    expect(await buy(buyer, '101', inputs, 'android_factory')).toBe(BigInt(0));
+    expect(await buy(buyer, '100', inputs, 'android_factory')).toBe(units(100));
+    expect(await figures(buyer, nullifier(7))).toEqual({ moa: MOA_LIMIT, usd: units(1000), purchased: MOA_LIMIT });
+    const reader = new Contract(sale, MOA_SALE_ABI, provider);
+    expect(await refusal(reader.verifyBuyer(buyer.address, 3, PROOF, inputs))).toBe('UnknownSignerVariant');
+  }, 120_000);
+
   it('a short balance pays nothing, is credited nothing, and leaves the limit whole', async () => {
     const buyer = await person();
     await fund(buyer, units(10));
@@ -150,21 +167,21 @@ describe('buying MOA', () => {
     await fund(owner, units(100)); await fund(thief, units(100));
     const inputs = await proofFor(owner.address, nullifier(4));
     const reader = new Contract(sale, MOA_SALE_ABI, provider);
-    expect(await refusal(reader.verifyBuyer(owner.address, PROOF, inputs))).toBe('accepted');
+    expect(await refusal(reader.verifyBuyer(owner.address, 0, PROOF, inputs))).toBe('accepted');
     const mine = await thief.service.encrypt(units(1), sale, thief.address);
     const sender = new Contract(sale, MOA_SALE_ABI, thief.wallet);
-    expect(await refusal(sender.buy.staticCall(mine.handle, mine.inputProof, PROOF, inputs))).toBe('WrongBuyAction');
+    expect(await refusal(sender.buy.staticCall(mine.handle, mine.inputProof, 0, PROOF, inputs))).toBe('WrongBuyAction');
     const stale = [...inputs]; stale[BINANCE.ATTESTED_AT] = toBeHex(BigInt(inputs[BINANCE.ATTESTED_AT]) - BigInt(3600), 32);
-    expect(await refusal(reader.verifyBuyer(owner.address, PROOF, stale))).toBe('AttestedAtTooOld');
+    expect(await refusal(reader.verifyBuyer(owner.address, 0, PROOF, stale))).toBe('AttestedAtTooOld');
     const theirs = await owner.service.encrypt(units(1), sale, owner.address);
-    expect(await refusal(sender.buy.staticCall(theirs.handle, theirs.inputProof, PROOF, await proofFor(thief.address, nullifier(5))))).not.toBe('accepted');
+    expect(await refusal(sender.buy.staticCall(theirs.handle, theirs.inputProof, 0, PROOF, await proofFor(thief.address, nullifier(5))))).not.toBe('accepted');
   }, 120_000);
 
   it('no amount appears in the transaction or its events', async () => {
     const buyer = await person();
     await fund(buyer, units(1000));
     const { handle, inputProof } = await buyer.service.encrypt(units(321), sale, buyer.address);
-    const receipt = await mined(new Contract(sale, MOA_SALE_ABI, buyer.wallet).buy(handle, inputProof, PROOF, await proofFor(buyer.address, nullifier(6))));
+    const receipt = await mined(new Contract(sale, MOA_SALE_ABI, buyer.wallet).buy(handle, inputProof, 0, PROOF, await proofFor(buyer.address, nullifier(6))));
     const events = receipt.logs.filter((log: { address: string }) => [sale, token, usd].includes(log.address));
     const plain = units(321).toString(16).padStart(64, '0');
     expect(events.length).toBeGreaterThan(0);

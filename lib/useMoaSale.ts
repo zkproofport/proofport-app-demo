@@ -12,10 +12,11 @@ import { DEMO_PROOF_WAIT_MS, describeFailure, isPendingRelayStatus, settleRelayR
 import { openMoaEncryption, type EncryptedRef, type MoaEncryption } from './moa-encryption';
 import {
   BSC_TESTNET_CHAIN_ID, BSC_TESTNET_RPC, BSC_TESTNET_WALLET_PARAMS, CONFIDENTIAL_TOKEN_ABI, MOA_CIRCUIT, MOA_LIMIT, MOA_PROOF_ERRORS,
-  MOA_SALE_ABI, MOA_VERIFIER, PAYMENT_APPROVAL_SECONDS, TEST_CASH_ABI, TEST_USD_AMOUNT, assertExpectedSale, buildMoaBuyAction,
+  MOA_SALE_ABI, MOA_SIGNER_VARIANTS, MOA_VERIFIERS, PAYMENT_APPROVAL_SECONDS, TEST_CASH_ABI, TEST_USD_AMOUNT, assertExpectedSale, buildMoaBuyAction,
   expectedMoaScope, moaErrorMessage, moaErrorName, moaSaleAddress, parseMoaAmount, prepareMoaBuyerProof, purchasedAmountHandle,
   type MoaBuyerProof,
 } from './moa-sale';
+import { signerVariantArgument } from './verifier-deployments';
 
 type WalletProvider = Eip1193Provider & { on?: (event: string, listener: (...args: unknown[]) => void) => void; removeListener?: (event: string, listener: (...args: unknown[]) => void) => void };
 
@@ -245,16 +246,17 @@ export function useMoaSale() {
       const reader = saleReader(address);
       const blockTag = await timeout(readProvider().getBlockNumber());
       const round = await timeout(reader.currentRound({ blockTag })) as bigint;
-      const [scope, domainHash, actionHash, oprfDomain, oprfKeyHash, verifier, signerRoot, limit] = await timeout(Promise.all([
+      const [scope, domainHash, actionHash, oprfDomain, oprfKeyHash, verifiers, signerRoot, limit] = await timeout(Promise.all([
         reader.roundScope(round, { blockTag }), reader.domainSeparator({ blockTag }), reader.buyActionHash(buyer, { blockTag }),
-        reader.OPRF_DOMAIN({ blockTag }), reader.oprfKeyHash({ blockTag }), reader.verifier({ blockTag }), reader.signerRoot({ blockTag }),
+        reader.OPRF_DOMAIN({ blockTag }), reader.oprfKeyHash({ blockTag }),
+        Promise.all(MOA_SIGNER_VARIANTS.map(variant => reader.verifierFor(signerVariantArgument(variant), { blockTag }))), reader.signerRoot({ blockTag }),
         reader.LIMIT_PER_ROUND({ blockTag }),
       ]));
       if (!isCurrent()) return;
       const action = buildMoaBuyAction(buyer, address);
-      assertExpectedSale({ scope, domainHash, actionHash, oprfDomain, oprfKeyHash, verifier, signerRoot, limit }, {
+      assertExpectedSale({ scope, domainHash, actionHash, oprfDomain, oprfKeyHash, verifiers, signerRoot, limit }, {
         scope: expectedMoaScope(address, round), action, oprfDomain: DEMO_OPRF_DOMAIN,
-        oprfKeyHash: getPinnedOprfKeyHash(oprfEnvironmentForChain(BSC_TESTNET_CHAIN_ID), MOA_CIRCUIT), verifier: MOA_VERIFIER,
+        oprfKeyHash: getPinnedOprfKeyHash(oprfEnvironmentForChain(BSC_TESTNET_CHAIN_ID), MOA_CIRCUIT), verifiers: MOA_VERIFIERS,
       });
       // The wallet on the phone holds the BABT and signs Buy(buyer); the wallet connected here pays.
       client = createSDK();
@@ -284,7 +286,7 @@ export function useMoaSale() {
       if (outcome.kind !== 'proof') throw new Error(describeFailure(outcome));
       const bound = prepareMoaBuyerProof(outcome.result, pending.requestId, scope, oprfDomain, action);
       setPhase('verifying');
-      const nullifier = await timeout(saleReader(address).verifyBuyer(buyer, bound.proof, bound.publicInputs));
+      const nullifier = await timeout(saleReader(address).verifyBuyer(buyer, bound.signerVariant, bound.proof, bound.publicInputs));
       if (!isCurrent()) return;
       if (nullifier !== bound.nullifier) throw new Error('The sale did not accept this proof.');
       // What this buyer bought earlier in the round is encrypted; only "nothing yet" is readable by all.
@@ -319,7 +321,7 @@ export function useMoaSale() {
     const { provider, signer } = await currentWallet(isCurrent);
     // Free to check, and it says why: a proof that aged or a round that ended never reaches the wallet.
     const reader = saleReader(address);
-    await timeout(reader.verifyBuyer(account, bound.proof, bound.publicInputs));
+    await timeout(reader.verifyBuyer(account, bound.signerVariant, bound.proof, bound.publicInputs));
     const usd = await timeout(reader.usd()) as string;
     const options = { chainId: BSC_TESTNET_CHAIN_ID };
     // A wallet that never held test USD has no encrypted balance at all, which anyone can see.
@@ -338,7 +340,7 @@ export function useMoaSale() {
     const encrypted = await service.encrypt(amount, address, account);
     if (!isCurrent()) return;
     setStep('buy-send');
-    const tx = new Contract(address, MOA_SALE_ABI, signer).buy(encrypted.handle, encrypted.inputProof, bound.proof, bound.publicInputs, options) as Promise<{ hash: string; wait: () => Promise<unknown> }>;
+    const tx = new Contract(address, MOA_SALE_ABI, signer).buy(encrypted.handle, encrypted.inputProof, bound.signerVariant, bound.proof, bound.publicInputs, options) as Promise<{ hash: string; wait: () => Promise<unknown> }>;
     void tx.then(() => { if (isCurrent()) setStep('buy-confirm'); }, () => {});
     const receipt = await send(isCurrent, tx);
     const handle = purchasedAmountHandle(receipt, address, account);

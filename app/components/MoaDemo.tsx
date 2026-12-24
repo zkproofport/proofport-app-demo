@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowUpRight, ArrowsClockwise, Check, Coins, LockKey } from '@phosphor-icons/react';
 import { useMoaSale, type MoaPhase, type MoaStep } from '@/lib/useMoaSale';
-import { BSC_TESTNET_EXPLORER, BSC_TESTNET_FAUCET, MOA_LIMIT, MOA_PROOF_LIFETIME_SECONDS, MOA_VERIFIER, displayAmount } from '@/lib/moa-sale';
+import { BSC_TESTNET_EXPLORER, BSC_TESTNET_FAUCET, MOA_LIMIT, MOA_PROOF_LIFETIME_SECONDS, MOA_SIGNER_VARIANTS, MOA_VERIFIERS, displayAmount } from '@/lib/moa-sale';
 import { ZKPROOFPORT_SYMBOL } from '@/lib/brand';
 import { isMobileDevice } from '@/lib/device';
 import AppDownloads from './AppDownloads';
@@ -14,6 +14,10 @@ const addressLink = (address: string) => `${BSC_TESTNET_EXPLORER}/address/${addr
 const txLink = (hash: string) => `${BSC_TESTNET_EXPLORER}/tx/${hash}`;
 const clock = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const day = (seconds: number) => new Date(seconds * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+const VERIFIER_NAMES: Record<(typeof MOA_SIGNER_VARIANTS)[number], string> = {
+  standard: 'iPhone proof verifier', android: 'Android proof verifier', android_factory: 'Android proof verifier (factory key)',
+};
 
 /** What the page says while each wallet action runs. */
 const STEP_TEXT: Record<MoaStep, string> = {
@@ -108,7 +112,7 @@ export default function MoaDemo() {
               <p className="moa-pending"><span className="moa-spinner" />{waitingText}</p>
               {phase === 'waiting' && <>
                 {!mobile && <img src={flow.qr} width={300} height={300} alt="Scan with ZKProofport to prove Binance KYC for this purchase" />}
-                <p>{mobile ? 'Open ZKProofport and sign with the wallet that holds your BABT.' : 'Scan with ZKProofport on an iPhone, and sign with the wallet that holds your BABT.'}</p>
+                <p>{mobile ? 'Open ZKProofport and sign with the wallet that holds your BABT.' : 'Scan with ZKProofport, and sign with the wallet that holds your BABT.'}</p>
                 <a href={flow.deepLink}>Open ZKProofport<ArrowUpRight size={14} /></a>
                 <AppDownloads compact />
               </>}
@@ -144,7 +148,7 @@ export default function MoaDemo() {
         <p className="moa-contracts">
           {flow.saleAddress && <a href={addressLink(flow.saleAddress)} target="_blank" rel="noreferrer">Sale<ArrowUpRight size={13} /></a>}
           {info && <><a href={addressLink(info.token)} target="_blank" rel="noreferrer">MOA token<ArrowUpRight size={13} /></a><a href={addressLink(info.usd)} target="_blank" rel="noreferrer">Test USD<ArrowUpRight size={13} /></a></>}
-          <a href={addressLink(MOA_VERIFIER)} target="_blank" rel="noreferrer">Proof verifier<ArrowUpRight size={13} /></a>
+          {MOA_SIGNER_VARIANTS.map((variant, index) => <a key={variant} href={addressLink(MOA_VERIFIERS[index])} target="_blank" rel="noreferrer">{VERIFIER_NAMES[variant]}<ArrowUpRight size={13} /></a>)}
         </p>
       </details></footer>
   </main>;

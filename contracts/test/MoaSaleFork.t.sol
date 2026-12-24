@@ -21,10 +21,10 @@ interface IWrapper {
     function wrap(address to, uint256 amount) external;
 }
 
-/// The sale against BSC testnet's own confidential test USD, FHEVM contracts and deployed verifier,
+/// The sale against BSC testnet's own confidential test USD, FHEVM contracts and deployed verifiers,
 /// on a local fork: nothing is sent to the chain. Runs when BNB_SMART_CHAIN_TESTNET_RPC_URL is set.
 ///
-/// The verifier's yes is a mocked call, because an accepted proof needs an iPhone; its no is real.
+/// The verifier's yes is a mocked call, because an accepted proof needs a phone; its no is real.
 contract MoaSaleForkTest is TestFhevm, DeployMoaSale {
     bytes32 constant NULLIFIER = bytes32(uint256(keccak256("babt wallet 1")) % F.P);
     bool forked;
@@ -59,34 +59,38 @@ contract MoaSaleForkTest is TestFhevm, DeployMoaSale {
         vm.stopPrank();
     }
 
-    function _buy(uint64 amount) internal {
+    function _buy(uint8 signerVariant, uint64 amount) internal {
         bytes32[] memory p = F.inputs(sale, alice, NULLIFIER);
         (externalEuint64 value, bytes memory inputProof) = encryptUint64(amount, address(sale), alice);
         vm.prank(alice);
         uint256 gasBefore = gasleft();
-        sale.buy(value, inputProof, hex"cafe", p);
+        sale.buy(value, inputProof, signerVariant, hex"cafe", p);
         emit log_named_uint("gas, purchase without the proof check", gasBefore - gasleft());
     }
 
     function test_fork_buyWithTheRealTestUsd() public {
         vm.skip(!forked);
-        vm.mockCall(BINANCE_VERIFIER, abi.encodeWithSignature("verify(bytes,bytes32[])"), abi.encode(true));
+        for (uint8 variant; variant < 3; ++variant) {
+            vm.mockCall(sale.verifierFor(variant), abi.encodeWithSignature("verify(bytes,bytes32[])"), abi.encode(true));
+        }
         _fund(1_500e6);
         MoaToken moa = sale.token();
-        _buy(700e6);
+        _buy(0, 700e6);
         assertEq(decrypt(moa.confidentialBalanceOf(alice), address(moa), aliceKey), 700e6);
-        _buy(301e6);
+        _buy(1, 301e6);
         assertEq(decrypt(moa.confidentialBalanceOf(alice), address(moa), aliceKey), 700e6, "over the limit");
-        _buy(300e6);
+        _buy(2, 300e6);
         assertEq(decrypt(moa.confidentialBalanceOf(alice), address(moa), aliceKey), 1_000e6);
         assertEq(decrypt(sale.purchasedBy(NULLIFIER), address(sale), aliceKey), 1_000e6);
         assertEq(decrypt(IERC7984(CONFIDENTIAL_USD).confidentialBalanceOf(alice), CONFIDENTIAL_USD, aliceKey), 500e6);
     }
 
-    function test_fork_theDeployedVerifierRefusesAMadeUpProof() public {
+    function test_fork_everyDeployedVerifierRefusesAMadeUpProof() public {
         vm.skip(!forked);
         bytes32[] memory p = F.inputs(sale, alice, NULLIFIER);
-        vm.expectRevert(MoaSale.InvalidProof.selector);
-        sale.verifyBuyer(alice, hex"cafe", p);
+        for (uint8 variant; variant < 3; ++variant) {
+            vm.expectRevert(MoaSale.InvalidProof.selector);
+            sale.verifyBuyer(alice, variant, hex"cafe", p);
+        }
     }
 }

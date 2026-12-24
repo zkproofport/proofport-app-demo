@@ -27,6 +27,8 @@ interface IAcl {
 /// | Public inputs          | count, byte > 255, field >= p, signal, domain, action, root, OPRF   | test_inputs_* |
 /// | Freshness              | both boundaries, one second past each, above u64                    | test_freshness_* |
 /// | Verifier               | false, revert, empty proof                                          | test_verifier_* |
+/// | Signer package         | 0, 1, 2 each to its own verifier; 3, 4, 255 and any other (fuzz);    | test_signer_*, testFuzz_unknownSigner |
+/// |                        | one limit across packages, in every order; proof of another package  | |
 /// | Encrypted input        | made for another contract, another wallet, another proof            | test_encryptedInput_* |
 /// | Who can decrypt        | buyer yes; stranger and treasury-only values no                     | test_privacy_* |
 /// | Reentrancy             | a payment token that calls back                                     | test_reentrancy |
@@ -49,6 +51,8 @@ contract MoaSaleTest is TestFhevm {
     LocalUsd cash;
     LocalConfidentialUsd usd;
     BinanceVerifierDouble verifier;
+    BinanceVerifierDouble androidVerifier;
+    BinanceVerifierDouble factoryVerifier;
     MoaSale sale;
     MoaToken moa;
 
@@ -62,6 +66,8 @@ contract MoaSaleTest is TestFhevm {
         cash = new LocalUsd();
         usd = new LocalConfidentialUsd(cash);
         verifier = new BinanceVerifierDouble();
+        androidVerifier = new BinanceVerifierDouble();
+        factoryVerifier = new BinanceVerifierDouble();
         sale = _deploy(IERC7984(address(usd)));
         moa = sale.token();
         _fund(alice, 5_000e6);
@@ -71,7 +77,14 @@ contract MoaSaleTest is TestFhevm {
     // ---------- helpers ----------
 
     function _deploy(IERC7984 paidIn) internal returns (MoaSale) {
-        return new MoaSale(paidIn, address(verifier), treasury, F.SIGNER_ROOT, F.OPRF_KEY_HASH);
+        return _deployWith(paidIn, address(verifier), address(androidVerifier), address(factoryVerifier));
+    }
+
+    function _deployWith(IERC7984 paidIn, address standard, address android, address factory)
+        internal
+        returns (MoaSale)
+    {
+        return new MoaSale(paidIn, standard, android, factory, treasury, F.SIGNER_ROOT, F.OPRF_KEY_HASH);
     }
 
     function _fund(address who, uint256 amount) internal {
@@ -84,23 +97,27 @@ contract MoaSaleTest is TestFhevm {
     }
 
     function _buy(address buyer, uint64 amount, bytes32[] memory p) internal {
+        _buyFrom(0, buyer, amount, p);
+    }
+
+    function _buyFrom(uint8 signerVariant, address buyer, uint64 amount, bytes32[] memory p) internal {
         (externalEuint64 value, bytes memory inputProof) = encryptUint64(amount, address(sale), buyer);
         vm.prank(buyer);
-        sale.buy(value, inputProof, PROOF, p);
+        sale.buy(value, inputProof, signerVariant, PROOF, p);
     }
 
     function _buyExpecting(bytes memory revertData, address buyer, uint64 amount, bytes32[] memory p) internal {
         (externalEuint64 value, bytes memory inputProof) = encryptUint64(amount, address(sale), buyer);
         vm.prank(buyer);
         vm.expectRevert(revertData);
-        sale.buy(value, inputProof, PROOF, p);
+        sale.buy(value, inputProof, 0, PROOF, p);
     }
 
     /// Every bad proof must be refused by the purchase and by the preflight, with the same reason.
     function _refused(bytes memory revertData, bytes32[] memory p) internal {
         _buyExpecting(revertData, alice, 1e6, p);
         vm.expectRevert(revertData);
-        sale.verifyBuyer(alice, PROOF, p);
+        sale.verifyBuyer(alice, 0, PROOF, p);
         assertFalse(euint64.unwrap(sale.purchasedBy(NULLIFIER_1)) != 0, "a refused proof was counted");
     }
 
@@ -273,7 +290,7 @@ contract MoaSaleTest is TestFhevm {
         _buyExpecting(abi.encodeWithSelector(MoaSale.WrongBuyAction.selector), bob, 1e6, copied);
         assertEq(_moa(bob), 0);
         vm.expectRevert(MoaSale.WrongBuyAction.selector);
-        sale.verifyBuyer(bob, PROOF, copied);
+        sale.verifyBuyer(bob, 0, PROOF, copied);
     }
 
     function test_binding_theBuyerMayReuseAFreshProofWithinTheLimit() public {
@@ -418,7 +435,7 @@ contract MoaSaleTest is TestFhevm {
     function test_inputs_zeroBuyerPreflight() public {
         bytes32[] memory p = _inputs(address(0), NULLIFIER_1);
         vm.expectRevert(MoaSale.ZeroAddress.selector);
-        sale.verifyBuyer(address(0), PROOF, p);
+        sale.verifyBuyer(address(0), 0, PROOF, p);
     }
 
     // ---------- freshness ----------
@@ -473,7 +490,7 @@ contract MoaSaleTest is TestFhevm {
         (externalEuint64 value, bytes memory inputProof) = encryptUint64(1e6, address(sale), alice);
         vm.prank(alice);
         vm.expectRevert(MoaSale.ProofRequired.selector);
-        sale.buy(value, inputProof, "", p);
+        sale.buy(value, inputProof, 0, "", p);
     }
 
     function test_verifier_receivesTheExactProofAndInputs() public {
@@ -481,7 +498,98 @@ contract MoaSaleTest is TestFhevm {
         (externalEuint64 value, bytes memory inputProof) = encryptUint64(1e6, address(sale), alice);
         vm.expectCall(address(verifier), abi.encodeCall(BinanceVerifierDouble.verify, (PROOF, p)));
         vm.prank(alice);
-        sale.buy(value, inputProof, PROOF, p);
+        sale.buy(value, inputProof, 0, PROOF, p);
+    }
+
+    // ---------- the signer package ----------
+
+    function test_signer_eachPackageHasItsOwnVerifier() public {
+        assertEq(sale.verifierFor(0), address(verifier));
+        assertEq(sale.verifierFor(1), address(androidVerifier));
+        assertEq(sale.verifierFor(2), address(factoryVerifier));
+        BinanceVerifierDouble[3] memory all = [verifier, androidVerifier, factoryVerifier];
+        bytes32[] memory p = _inputs(alice, NULLIFIER_1);
+        for (uint8 named; named < 3; ++named) {
+            // Only the named package's verifier says yes, so any other route is refused.
+            for (uint256 i; i < 3; ++i) {
+                all[i].setMode(i == named ? 0 : 1);
+            }
+            for (uint8 used; used < 3; ++used) {
+                if (used == named) {
+                    vm.expectCall(address(all[named]), abi.encodeCall(BinanceVerifierDouble.verify, (PROOF, p)));
+                    assertEq(sale.verifyBuyer(alice, used, PROOF, p), NULLIFIER_1);
+                    _buyFrom(used, alice, 1e6, p);
+                } else {
+                    vm.expectRevert(MoaSale.InvalidProof.selector);
+                    sale.verifyBuyer(alice, used, PROOF, p);
+                    (externalEuint64 value, bytes memory inputProof) = encryptUint64(1e6, address(sale), alice);
+                    vm.prank(alice);
+                    vm.expectRevert(MoaSale.InvalidProof.selector);
+                    sale.buy(value, inputProof, used, PROOF, p);
+                }
+            }
+        }
+        assertEq(_moa(alice), 3e6);
+    }
+
+    function _refusedAsUnknown(uint8 signerVariant) internal {
+        bytes memory reason = abi.encodeWithSelector(MoaSale.UnknownSignerVariant.selector, signerVariant);
+        bytes32[] memory p = _inputs(alice, NULLIFIER_1);
+        vm.expectRevert(reason);
+        sale.verifierFor(signerVariant);
+        vm.expectRevert(reason);
+        sale.verifyBuyer(alice, signerVariant, PROOF, p);
+        (externalEuint64 value, bytes memory inputProof) = encryptUint64(1e6, address(sale), alice);
+        vm.prank(alice);
+        vm.expectRevert(reason);
+        sale.buy(value, inputProof, signerVariant, PROOF, p);
+    }
+
+    function test_signer_unknownPackageIsRefusedByName() public {
+        _refusedAsUnknown(3);
+        _refusedAsUnknown(4);
+        _refusedAsUnknown(255);
+    }
+
+    function testFuzz_unknownSigner(uint8 signerVariant) public {
+        vm.assume(signerVariant > 2);
+        _refusedAsUnknown(signerVariant);
+    }
+
+    /// One BABT, one limit: changing the kind of phone, in any order, never opens a second one.
+    function _oneLimitStartingWith(uint8 first) internal {
+        _buyFrom(first, alice, LIMIT, _inputs(alice, NULLIFIER_1));
+        for (uint8 other; other < 3; ++other) {
+            if (other == first) continue;
+            _buyFrom(other, alice, 1, _inputs(alice, NULLIFIER_1));
+            _buyFrom(other, bob, 1, _inputs(bob, NULLIFIER_1));
+        }
+        assertEq(_moa(alice), LIMIT, "a second limit on another phone");
+        assertEq(_moa(bob), 0, "a second limit on another phone and wallet");
+        assertEq(_purchased(NULLIFIER_1), LIMIT);
+    }
+
+    function test_signer_oneLimitAfterAnIphone() public {
+        _oneLimitStartingWith(0);
+    }
+
+    function test_signer_oneLimitAfterAnAndroid() public {
+        _oneLimitStartingWith(1);
+    }
+
+    function test_signer_oneLimitAfterAnAndroidFactoryKey() public {
+        _oneLimitStartingWith(2);
+    }
+
+    function test_signer_purchasesFromEveryPackageAddUp() public {
+        bytes32[] memory p = _inputs(alice, NULLIFIER_1);
+        _buyFrom(0, alice, 400e6, p);
+        _buyFrom(1, alice, 350e6, p);
+        _buyFrom(2, alice, 251e6, p);
+        assertEq(_moa(alice), 750e6, "over the limit");
+        _buyFrom(2, alice, 250e6, p);
+        assertEq(_moa(alice), LIMIT);
+        assertEq(_purchased(NULLIFIER_1), LIMIT);
     }
 
     // ---------- the encrypted amount ----------
@@ -491,11 +599,11 @@ contract MoaSaleTest is TestFhevm {
         (externalEuint64 value, bytes memory inputProof) = encryptUint64(1e6, address(sale), alice);
         vm.prank(bob);
         vm.expectRevert();
-        sale.buy(value, inputProof, PROOF, p);
+        sale.buy(value, inputProof, 0, PROOF, p);
         // The control: the same call by the wallet the input was made for goes through.
         bytes32[] memory own = _inputs(alice, NULLIFIER_1);
         vm.prank(alice);
-        sale.buy(value, inputProof, PROOF, own);
+        sale.buy(value, inputProof, 0, PROOF, own);
         assertEq(_moa(alice), 1e6);
     }
 
@@ -504,7 +612,7 @@ contract MoaSaleTest is TestFhevm {
         (externalEuint64 value, bytes memory inputProof) = encryptUint64(1e6, address(usd), alice);
         vm.prank(alice);
         vm.expectRevert();
-        sale.buy(value, inputProof, PROOF, p);
+        sale.buy(value, inputProof, 0, PROOF, p);
     }
 
     function test_encryptedInput_withoutItsProofIsRefused() public {
@@ -512,7 +620,7 @@ contract MoaSaleTest is TestFhevm {
         (externalEuint64 value,) = encryptUint64(1e6, address(sale), alice);
         vm.prank(alice);
         vm.expectRevert();
-        sale.buy(value, hex"00", PROOF, p);
+        sale.buy(value, hex"00", 0, PROOF, p);
     }
 
     // ---------- who can decrypt ----------
@@ -626,7 +734,7 @@ contract MoaSaleTest is TestFhevm {
         (externalEuint64 value, bytes memory inputProof) = encryptUint64(1e6, address(target), alice);
         vm.prank(alice);
         vm.expectRevert(ReentrancyGuard.ReentrancyGuardReentrantCall.selector);
-        target.buy(value, inputProof, PROOF, p);
+        target.buy(value, inputProof, 0, PROOF, p);
     }
 
     // ---------- deployment ----------
@@ -637,29 +745,89 @@ contract MoaSaleTest is TestFhevm {
             uint256 local = block.chainid;
             vm.chainId(chains[i]);
             vm.expectRevert();
-            new MoaSale(IERC7984(address(usd)), address(verifier), treasury, F.SIGNER_ROOT, F.OPRF_KEY_HASH);
+            new MoaSale(
+                IERC7984(address(usd)),
+                address(verifier),
+                address(androidVerifier),
+                address(factoryVerifier),
+                treasury,
+                F.SIGNER_ROOT,
+                F.OPRF_KEY_HASH
+            );
             vm.chainId(local);
         }
         vm.chainId(56);
         vm.expectRevert(abi.encodeWithSelector(MoaSale.WrongChain.selector, uint256(56)));
-        new MoaSale(IERC7984(address(usd)), address(verifier), treasury, F.SIGNER_ROOT, F.OPRF_KEY_HASH);
+        new MoaSale(
+            IERC7984(address(usd)),
+            address(verifier),
+            address(androidVerifier),
+            address(factoryVerifier),
+            treasury,
+            F.SIGNER_ROOT,
+            F.OPRF_KEY_HASH
+        );
     }
 
     function test_deploy_refusesMissingPieces() public {
         IERC7984 paidIn = IERC7984(address(usd));
         address none = makeAddr("no code");
         vm.expectRevert(abi.encodeWithSelector(MoaSale.ContractNotDeployed.selector, none));
-        new MoaSale(IERC7984(none), address(verifier), treasury, F.SIGNER_ROOT, F.OPRF_KEY_HASH);
+        new MoaSale(
+            IERC7984(none),
+            address(verifier),
+            address(androidVerifier),
+            address(factoryVerifier),
+            treasury,
+            F.SIGNER_ROOT,
+            F.OPRF_KEY_HASH
+        );
         vm.expectRevert(abi.encodeWithSelector(MoaSale.ContractNotDeployed.selector, none));
-        new MoaSale(paidIn, none, treasury, F.SIGNER_ROOT, F.OPRF_KEY_HASH);
+        _deployWith(paidIn, none, address(androidVerifier), address(factoryVerifier));
+        vm.expectRevert(abi.encodeWithSelector(MoaSale.ContractNotDeployed.selector, none));
+        _deployWith(paidIn, address(verifier), none, address(factoryVerifier));
+        vm.expectRevert(abi.encodeWithSelector(MoaSale.ContractNotDeployed.selector, none));
+        _deployWith(paidIn, address(verifier), address(androidVerifier), none);
         vm.expectRevert(MoaSale.ZeroAddress.selector);
-        new MoaSale(paidIn, address(verifier), address(0), F.SIGNER_ROOT, F.OPRF_KEY_HASH);
+        new MoaSale(
+            paidIn,
+            address(verifier),
+            address(androidVerifier),
+            address(factoryVerifier),
+            address(0),
+            F.SIGNER_ROOT,
+            F.OPRF_KEY_HASH
+        );
         vm.expectRevert(MoaSale.InvalidPin.selector);
-        new MoaSale(paidIn, address(verifier), treasury, bytes32(0), F.OPRF_KEY_HASH);
+        new MoaSale(
+            paidIn,
+            address(verifier),
+            address(androidVerifier),
+            address(factoryVerifier),
+            treasury,
+            bytes32(0),
+            F.OPRF_KEY_HASH
+        );
         vm.expectRevert(MoaSale.InvalidPin.selector);
-        new MoaSale(paidIn, address(verifier), treasury, F.SIGNER_ROOT, bytes32(0));
+        new MoaSale(
+            paidIn,
+            address(verifier),
+            address(androidVerifier),
+            address(factoryVerifier),
+            treasury,
+            F.SIGNER_ROOT,
+            bytes32(0)
+        );
         vm.expectRevert(MoaSale.InvalidPin.selector);
-        new MoaSale(paidIn, address(verifier), treasury, F.SIGNER_ROOT, bytes32(F.P));
+        new MoaSale(
+            paidIn,
+            address(verifier),
+            address(androidVerifier),
+            address(factoryVerifier),
+            treasury,
+            F.SIGNER_ROOT,
+            bytes32(F.P)
+        );
     }
 
     // ---------- the token ----------
@@ -696,7 +864,7 @@ contract MoaSaleTest is TestFhevm {
         (externalEuint64 value, bytes memory inputProof) = encryptUint64(1e6, address(sale), alice);
         resetHCU();
         vm.prank(alice);
-        sale.buy(value, inputProof, PROOF, p);
+        sale.buy(value, inputProof, 0, PROOF, p);
         FhevmHCUMeter memory hcu = lastHCU();
         assertLt(hcu.transaction, 10_000_000);
         assertLt(hcu.maxHandle, 4_000_000);
@@ -712,7 +880,7 @@ contract CallbackUsd {
     }
 
     function confidentialTransferFrom(address, address, euint64) external returns (euint64) {
-        MoaSale(msg.sender).buy(externalEuint64.wrap(bytes32(0)), "", hex"cafe", new bytes32[](0));
+        MoaSale(msg.sender).buy(externalEuint64.wrap(bytes32(0)), "", 0, hex"cafe", new bytes32[](0));
         return euint64.wrap(bytes32(0));
     }
 }

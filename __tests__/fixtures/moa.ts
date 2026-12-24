@@ -1,4 +1,4 @@
-import type { RelayProofResult, TypedAction } from '@zkproofport-app/sdk';
+import type { RelayProofResult, SignerVariant, TypedAction } from '@zkproofport-app/sdk';
 import { BINANCE_ATTESTATION_PUBLIC_INPUT_LAYOUT as BINANCE } from '@zkproofport-app/core';
 import { getBytes, TypedDataEncoder } from 'ethers';
 import { CARD_NULLIFIER, cardResult, field } from './card-proofs';
@@ -20,8 +20,8 @@ export function buyAction(buyer = MOA_TEST_BUYER, sale = MOA_TEST_SALE, chainId 
 }
 
 /** A completed relay result that signs `action`. The proof bytes are not a cryptographic proof. */
-export function moaResult(scope: string, action: TypedAction = buyAction(), requestId = 'current-request'): RelayProofResult {
-  const result = cardResult('binance', requestId, scope);
+export function moaResult(scope: string, action: TypedAction = buyAction(), requestId = 'current-request', variant: SignerVariant = 'standard'): RelayProofResult {
+  const result = cardResult('binance', requestId, scope, undefined, variant);
   const put = (start: number, hash: string) => getBytes(hash).forEach((value, index) => { result.publicInputs![start + index] = field(value); });
   put(BINANCE.SIGNAL_HASH_START, '0x' + '00'.repeat(32));
   put(BINANCE.DOMAIN_SEPARATOR_START, TypedDataEncoder.hashDomain(action.domain));

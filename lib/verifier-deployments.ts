@@ -55,9 +55,9 @@ export function proofSignerVariant(circuit: string, claimed: unknown, proofHex: 
 }
 
 /**
- * The `uint8 signerVariant` argument the Gotgan vault and the Ssiat drop take
- * beside every proof: which of their three compiled-in verifiers checks it
- * (contracts/src/GiwaDemoVault.sol and SsiatDrop.sol, `SIGNER_*`).
+ * The `uint8 signerVariant` argument the Gotgan vault, the Ssiat drop and the
+ * Moa sale take beside every proof: which of their three fixed verifiers checks
+ * it (contracts/src/{GiwaDemoVault,SsiatDrop,MoaSale}.sol, `SIGNER_*`).
  */
 const SIGNER_VARIANT_ARGUMENTS: Readonly<Record<SignerVariant, number>> = Object.freeze({
   standard: 0,

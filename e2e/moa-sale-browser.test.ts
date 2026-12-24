@@ -2,8 +2,8 @@
  * The Moa tab in a real (headless) browser: the built page, BSC testnet's own
  * contracts on a local fork, and the real encryption service. A throwaway
  * wallet is injected and signs in this process. Two things are stand-ins: the
- * relay (this test answers as the phone would) and the proof verifier's yes on
- * the fork, because an accepted proof needs an iPhone.
+ * relay (this test answers as an Android phone would) and the Android proof
+ * verifier's yes on the fork, because an accepted proof needs a phone.
  *
  * A purchase made on the fork does not exist on BSC testnet, so its amount
  * cannot be decrypted here; e2e/moa-sale.test.ts covers decryption. This checks
@@ -18,7 +18,8 @@ import path from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { chromium, type Browser, type Page, type Route } from 'playwright-core';
 import { Contract, ContractFactory, JsonRpcProvider, Wallet, id, toBeHex } from 'ethers';
-import { BSC_TESTNET_RPC, MOA_SALE_ABI, MOA_VERIFIER, buildMoaBuyAction, expectedMoaScope } from '../lib/moa-sale';
+import { BSC_TESTNET_RPC, MOA_SALE_ABI, buildMoaBuyAction, expectedMoaScope } from '../lib/moa-sale';
+import { variantVerifierAddress } from '../lib/verifier-deployments';
 import { moaResult } from '../__tests__/fixtures/moa';
 import { injectWallet } from './injected-wallet';
 
@@ -39,12 +40,12 @@ beforeAll(async () => {
   const deployer = new Wallet(id('moa local e2e deployer'), provider);
   for (const { address } of [deployer, buyer]) await provider.send('anvil_setBalance', [address, toBeHex(BigInt(10) ** BigInt(18))]);
   const json = JSON.parse(readFileSync('contracts/out/MoaSale.sol/MoaSale.json', 'utf8'));
-  const args = [constant('CONFIDENTIAL_USD'), constant('BINANCE_VERIFIER'), deployer.address, constant('SIGNER_ROOT'), constant('OPRF_KEY_HASH')];
+  const args = [constant('CONFIDENTIAL_USD'), constant('VERIFIER_STANDARD'), constant('VERIFIER_ANDROID'), constant('VERIFIER_ANDROID_FACTORY'), deployer.address, constant('SIGNER_ROOT'), constant('OPRF_KEY_HASH')];
   const deployed = await new ContractFactory(json.abi, json.bytecode.object, deployer).deploy(...args);
   await deployed.waitForDeployment();
   expect(await deployed.getAddress()).toBe(sale);
-  // PUSH1 1, PUSH0, MSTORE, PUSH1 32, PUSH0, RETURN: every proof verifies on this fork.
-  await provider.send('anvil_setCode', [MOA_VERIFIER, '0x60015f5260205ff3']);
+  // PUSH1 1, PUSH0, MSTORE, PUSH1 32, PUSH0, RETURN: every Android proof verifies on this fork, and nothing else does.
+  await provider.send('anvil_setCode', [variantVerifierAddress('binance_attestation', 97, 'android'), '0x60015f5260205ff3']);
   browser = await chromium.launch({ headless: true });
 }, 180_000);
 afterAll(async () => { await browser?.close(); console.log(`[moa-sale-browser] screenshots: ${shots}`); });
@@ -63,7 +64,7 @@ async function answerAsThePhone(page: Page, asked: { inputs: any }[]) {
       asked.push(request.postDataJSON());
       return json(route, { requestId: 'moa-e2e', status: 'pending', deepLink: 'zkproofport://proof-request?data=e2e', pollUrl: '/api/v1/proof/moa-e2e' });
     }
-    if (pathname === '/api/v1/proof/moa-e2e') return json(route, moaResult(asked[0].inputs.scope, asked[0].inputs.action, 'moa-e2e'));
+    if (pathname === '/api/v1/proof/moa-e2e') return json(route, moaResult(asked[0].inputs.scope, asked[0].inputs.action, 'moa-e2e', 'android'));
     return route.abort();
   });
 }

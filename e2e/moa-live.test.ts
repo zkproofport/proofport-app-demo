@@ -3,7 +3,7 @@
  * with a throwaway wallet: free test USD, an encrypted payment, a real relay
  * request, a purchase with a made-up proof, which the deployed verifier must
  * refuse, and decryption of the wallet's own balance. Only a proof from an
- * iPhone can complete the purchase itself.
+ * phone can complete the purchase itself.
  *
  * Run it with scripts/moa-live-e2e.sh <demo url>, which supplies the funding key.
  */
@@ -17,8 +17,9 @@ import { ZamaSDK } from '@zama-fhe/sdk';
 import { createConfig } from '@zama-fhe/sdk/ethers';
 import { bscTestnet } from '@zama-fhe/sdk/chains';
 import { node } from '@zama-fhe/sdk/node';
-import { BSC_TESTNET_CHAIN_ID, BSC_TESTNET_RPC, MOA_SALE_ABI, buildMoaBuyAction, expectedMoaScope, moaErrorName, moaSaleAddress } from '../lib/moa-sale';
+import { BSC_TESTNET_CHAIN_ID, BSC_TESTNET_RPC, MOA_SALE_ABI, MOA_SIGNER_VARIANTS, buildMoaBuyAction, expectedMoaScope, moaErrorName, moaSaleAddress } from '../lib/moa-sale';
 import { moaEncryptionFrom } from '../lib/moa-encryption';
+import { signerVariantArgument } from '../lib/verifier-deployments';
 import { moaResult } from '../__tests__/fixtures/moa';
 import { injectWallet } from './injected-wallet';
 
@@ -118,8 +119,10 @@ it('shields test USD, pays with an encrypted amount, and refuses a made-up proof
   // The same refusal when the purchase goes straight to the contract with a valid encrypted amount.
   const amount = await service.encrypt(units(100), sale, buyer.address);
   const made = moaResult(asked[0].inputs.scope, asked[0].inputs.action, requestId);
-  const refusal = await new Contract(sale, MOA_SALE_ABI, buyer).buy.staticCall(amount.handle, amount.inputProof, made.proof, made.publicInputs).then(() => null, cause => cause);
-  expect(moaErrorName(refusal)).toBe('InvalidProof');
+  for (const variant of MOA_SIGNER_VARIANTS) {
+    const refusal = await new Contract(sale, MOA_SALE_ABI, buyer).buy.staticCall(amount.handle, amount.inputProof, signerVariantArgument(variant), made.proof, made.publicInputs).then(() => null, cause => cause);
+    expect(moaErrorName(refusal), variant).toBe('InvalidProof');
+  }
   service.close();
 
   readBalance = async () => {

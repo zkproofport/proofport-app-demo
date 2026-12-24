@@ -25,12 +25,18 @@ interface IBinanceAttestationVerifier {
 ///      can be revoked and minted to another wallet after 72 hours, so a round plus the oldest
 ///      proof it accepts stays under 72 hours: one account cannot buy twice in one round.
 ///
+///      SIGNER PACKAGES. The proof is made by the circuit for the phone's own app package (iPhone,
+///      Android, or Android with a factory-provisioned key), and each has its own verifier. The caller
+///      names the package, and it only chooses the verifier. All three circuits publish the same
+///      inputs and the same nullifier for one BABT wallet and scope, so they share one limit.
+///
 ///      ENCRYPTED OUTCOMES. A purchase over the limit or over the buyer's balance cannot revert,
 ///      because a revert would disclose the comparison. It moves nothing: the buyer decrypts the
 ///      `Purchased` amount to learn whether it was filled. A purchase is filled whole or not at all.
 ///
 ///      WHO CAN DECRYPT. The buyer: their balances, their purchases and their running total. The
-///      treasury: the payments it receives. Wallet addresses, rounds and nullifiers are public.
+///      treasury: the payments it receives. Wallet addresses, rounds, nullifiers and the signer
+///      package are public.
 ///
 ///      NO ADMIN. Nothing here can be changed after deployment. The OPRF key hash decides every
 ///      nullifier, so replacing it in place would give each buyer a fresh limit without a trace.
@@ -52,6 +58,11 @@ contract MoaSale is ZamaBscConfig, ReentrancyGuard {
     uint256 public constant FIELD_MODULUS =
         21888242871839275222246405745257275088548364400416034343698204186575808495617;
 
+    /// @dev The values of `signerVariant`, as in the demo's other contracts.
+    uint8 public constant SIGNER_STANDARD = 0;
+    uint8 public constant SIGNER_ANDROID = 1;
+    uint8 public constant SIGNER_ANDROID_FACTORY = 2;
+
     uint256 private constant BSC_TESTNET = 97;
     uint256 private constant LOCAL_TEST_CHAIN = 31337;
     uint256 private constant BYTE_FIELDS = 128;
@@ -67,8 +78,10 @@ contract MoaSale is ZamaBscConfig, ReentrancyGuard {
     MoaToken public immutable token;
     /// @notice The confidential test USD this sale is paid in (ERC-7984, 6 decimals).
     IERC7984 public immutable usd;
-    /// @notice The deployed `binance_attestation` verifier.
-    address public immutable verifier;
+    /// @notice The deployed `binance_attestation` verifiers, one per signer package.
+    address public immutable verifierStandard;
+    address public immutable verifierAndroid;
+    address public immutable verifierAndroidFactory;
     /// @notice Receives every payment.
     address public immutable treasury;
     /// @notice Merkle root of the BABT operators a proof may name.
@@ -86,6 +99,7 @@ contract MoaSale is ZamaBscConfig, ReentrancyGuard {
     error ContractNotDeployed(address target);
     error ZeroAddress();
     error InvalidPin();
+    error UnknownSignerVariant(uint8 signerVariant);
     error ProofRequired();
     error InvalidPublicInputCount(uint256 count);
     error InvalidPublicInputByte(uint256 index);
@@ -106,16 +120,30 @@ contract MoaSale is ZamaBscConfig, ReentrancyGuard {
     /// @param amount Encrypted MOA bought, equal to the test USD paid; zero when nothing moved.
     event Purchased(uint256 indexed round, bytes32 indexed nullifier, address indexed buyer, euint64 amount);
 
-    constructor(IERC7984 usd_, address verifier_, address treasury_, bytes32 signerRoot_, bytes32 oprfKeyHash_) {
-        if (block.chainid != BSC_TESTNET && block.chainid != LOCAL_TEST_CHAIN) revert WrongChain(block.chainid);
+    constructor(
+        IERC7984 usd_,
+        address verifierStandard_,
+        address verifierAndroid_,
+        address verifierAndroidFactory_,
+        address treasury_,
+        bytes32 signerRoot_,
+        bytes32 oprfKeyHash_
+    ) {
+        if (block.chainid != BSC_TESTNET && block.chainid != LOCAL_TEST_CHAIN) {
+            revert WrongChain(block.chainid);
+        }
         if (address(usd_).code.length == 0) revert ContractNotDeployed(address(usd_));
-        if (verifier_.code.length == 0) revert ContractNotDeployed(verifier_);
+        if (verifierStandard_.code.length == 0) revert ContractNotDeployed(verifierStandard_);
+        if (verifierAndroid_.code.length == 0) revert ContractNotDeployed(verifierAndroid_);
+        if (verifierAndroidFactory_.code.length == 0) revert ContractNotDeployed(verifierAndroidFactory_);
         if (treasury_ == address(0)) revert ZeroAddress();
         if (signerRoot_ == bytes32(0) || oprfKeyHash_ == bytes32(0) || uint256(oprfKeyHash_) >= FIELD_MODULUS) {
             revert InvalidPin();
         }
         usd = usd_;
-        verifier = verifier_;
+        verifierStandard = verifierStandard_;
+        verifierAndroid = verifierAndroid_;
+        verifierAndroidFactory = verifierAndroidFactory_;
         treasury = treasury_;
         signerRoot = signerRoot_;
         oprfKeyHash = oprfKeyHash_;
@@ -162,6 +190,15 @@ contract MoaSale is ZamaBscConfig, ReentrancyGuard {
         return string.concat("moa-sale:v1:", string(encoded));
     }
 
+    /// @notice The verifier for a signer package: 0 standard (iPhone), 1 android, 2 android_factory.
+    /// @dev Any other value reverts; it never resolves to another package's verifier.
+    function verifierFor(uint8 signerVariant) public view returns (address) {
+        if (signerVariant == SIGNER_STANDARD) return verifierStandard;
+        if (signerVariant == SIGNER_ANDROID) return verifierAndroid;
+        if (signerVariant == SIGNER_ANDROID_FACTORY) return verifierAndroidFactory;
+        revert UnknownSignerVariant(signerVariant);
+    }
+
     /// @notice Encrypted MOA a nullifier has bought. The zero handle means it has never bought.
     function purchasedBy(bytes32 nullifier) external view returns (euint64) {
         return _purchased[nullifier];
@@ -175,28 +212,31 @@ contract MoaSale is ZamaBscConfig, ReentrancyGuard {
     }
 
     /// @notice Read-only preflight: reverts with the reason `buy` would refuse this proof.
+    /// @param signerVariant The signer package that made the proof; see `verifierFor`.
     /// @return nullifier The nullifier the purchase would count against.
-    function verifyBuyer(address buyer, bytes calldata proof, bytes32[] calldata publicInputs)
+    function verifyBuyer(address buyer, uint8 signerVariant, bytes calldata proof, bytes32[] calldata publicInputs)
         external
         view
         returns (bytes32 nullifier)
     {
-        return _check(buyer, proof, publicInputs);
+        return _check(buyer, signerVariant, proof, publicInputs);
     }
 
     /// @notice Buy MOA for the calling wallet.
     /// @param encryptedAmount MOA to buy (6 decimals), encrypted for this contract and the caller.
     /// @param inputProof The encryption proof that comes with `encryptedAmount`.
+    /// @param signerVariant The signer package that made `proof`; see `verifierFor`.
     /// @param proof A `binance_attestation` proof whose action names the caller.
     /// @dev The caller must first make this contract an operator on `usd`. The same proof may be used
     ///      again by the same buyer while it is fresh; the limit counts every purchase.
     function buy(
         externalEuint64 encryptedAmount,
         bytes calldata inputProof,
+        uint8 signerVariant,
         bytes calldata proof,
         bytes32[] calldata publicInputs
     ) external nonReentrant {
-        bytes32 nullifier = _check(msg.sender, proof, publicInputs);
+        bytes32 nullifier = _check(msg.sender, signerVariant, proof, publicInputs);
         if (!usd.isOperator(msg.sender, address(this))) revert PaymentNotAuthorized();
 
         euint64 requested = FHE.fromExternal(encryptedAmount, inputProof);
@@ -228,11 +268,12 @@ contract MoaSale is ZamaBscConfig, ReentrancyGuard {
     /// @dev `publicInputs` holds ONE BYTE EACH of four hashes: signal[0..31], EIP-712 domain[32..63],
     ///      action[64..95], signer root[96..127]. Then whole field elements: OPRF key hash[128],
     ///      OPRF domain[129], scope[130], nullifier[131], attested_at[132] (unix seconds, u64).
-    function _check(address buyer, bytes calldata proof, bytes32[] calldata publicInputs)
+    function _check(address buyer, uint8 signerVariant, bytes calldata proof, bytes32[] calldata publicInputs)
         private
         view
         returns (bytes32 nullifier)
     {
+        address verifier = verifierFor(signerVariant);
         if (buyer == address(0)) revert ZeroAddress();
         if (proof.length == 0) revert ProofRequired();
         if (publicInputs.length != PUBLIC_INPUT_COUNT) revert InvalidPublicInputCount(publicInputs.length);

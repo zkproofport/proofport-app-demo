@@ -19,8 +19,10 @@ contract DeployMoaSale {
 
     /// Confidential USDC (Mock): the ERC-7984 test USD on BSC testnet.
     address public constant CONFIDENTIAL_USD = 0xbD875FBC6048461f703691793049Da082CeF9e78;
-    /// circuits/deployments/97: the `binance_attestation` verifier.
-    address public constant BINANCE_VERIFIER = 0x07fbD7Ec04a30e52bcF63d7BEB89af7248e21446;
+    /// circuits/deployments/97: the `binance_attestation` verifiers, one per signer package.
+    address public constant VERIFIER_STANDARD = 0x07fbD7Ec04a30e52bcF63d7BEB89af7248e21446;
+    address public constant VERIFIER_ANDROID = 0xE67D6164CB401f0755C288d79eE8408955557542;
+    address public constant VERIFIER_ANDROID_FACTORY = 0x4502104005440668Bb05221Dd0CD7cF05f1eC0C2;
     /// core's BINANCE_SIGNER_SET.root.
     bytes32 public constant SIGNER_ROOT = 0xb946b9871beba76f671c96ac51af6b36a884695bb4a4d43b4951601ce773d9ba;
     /// core's getPinnedOprfKeyHash('staging', 'binance_attestation').
@@ -40,7 +42,15 @@ contract DeployMoaSale {
     }
 
     function _deploySale(address treasury) internal returns (MoaSale) {
-        return new MoaSale(IERC7984(CONFIDENTIAL_USD), BINANCE_VERIFIER, treasury, SIGNER_ROOT, OPRF_KEY_HASH);
+        return new MoaSale(
+            IERC7984(CONFIDENTIAL_USD),
+            VERIFIER_STANDARD,
+            VERIFIER_ANDROID,
+            VERIFIER_ANDROID_FACTORY,
+            treasury,
+            SIGNER_ROOT,
+            OPRF_KEY_HASH
+        );
     }
 
     function _checkSale(MoaSale sale, address treasury) internal view {
@@ -49,7 +59,9 @@ contract DeployMoaSale {
         require(token.sale() == address(sale), "Token minter mismatch");
         require(address(sale.usd()) == CONFIDENTIAL_USD, "Payment token mismatch");
         require(IERC7984(CONFIDENTIAL_USD).decimals() == token.decimals(), "One test USD is not one MOA");
-        require(sale.verifier() == BINANCE_VERIFIER, "Verifier mismatch");
+        require(sale.verifierFor(0) == VERIFIER_STANDARD, "iPhone verifier mismatch");
+        require(sale.verifierFor(1) == VERIFIER_ANDROID, "Android verifier mismatch");
+        require(sale.verifierFor(2) == VERIFIER_ANDROID_FACTORY, "Android factory verifier mismatch");
         require(sale.treasury() == treasury, "Treasury mismatch");
         require(sale.signerRoot() == SIGNER_ROOT, "Issuer root mismatch");
         require(sale.oprfKeyHash() == OPRF_KEY_HASH, "OPRF key hash mismatch");

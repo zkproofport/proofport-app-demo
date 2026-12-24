@@ -1,10 +1,10 @@
 import {
   BINANCE_ATTESTATION_PUBLIC_INPUT_COUNT, BINANCE_ATTESTATION_PUBLIC_INPUT_LAYOUT as BINANCE, BINANCE_SIGNER_SET, reduceOprfName,
 } from '@zkproofport-app/core';
-import { CIRCUIT_IDS, validateTypedAction, type RelayProofResult, type TypedAction } from '@zkproofport-app/sdk';
+import { CIRCUIT_IDS, validateTypedAction, type RelayProofResult, type SignerVariant, type TypedAction } from '@zkproofport-app/sdk';
 import { AbiCoder, Interface, formatUnits, isAddress, keccak256, parseUnits, toBeHex, TypedDataEncoder, ZeroAddress, ZeroHash } from 'ethers';
 import { checkDemoOprfProof } from './oprf';
-import { proofSignerVariant, verifierAddress } from './verifier-deployments';
+import { proofSignerVariant, signerVariantArgument, variantVerifierAddress } from './verifier-deployments';
 
 /**
  * Moa: a fictional confidential token sale on BSC testnet for people who hold a
@@ -27,7 +27,7 @@ export const BSC_TESTNET_WALLET_PARAMS = Object.freeze({
  * `moaSaleAddress()` refuses an empty or malformed value, so the tab can never
  * read from or send to a placeholder.
  */
-export const MOA_SALE_ADDRESS: string = '0xF9be72dBf5de34aDC8C5B84Cdc04b97f01E39a50';
+export const MOA_SALE_ADDRESS: string = '0x191194e58d4fC92a02E703329d755EC4cc029113';
 /**
  * A sale on a local fork of BSC testnet, for e2e/moa-sale-browser.test.ts
  * (scripts/moa-local-e2e.sh sets it). Unset in every deployment.
@@ -35,7 +35,10 @@ export const MOA_SALE_ADDRESS: string = '0xF9be72dBf5de34aDC8C5B84Cdc04b97f01E39
 const FORK_SALE_ADDRESS = process.env.NEXT_PUBLIC_MOA_FORK_SALE_ADDRESS;
 
 export const MOA_CIRCUIT = CIRCUIT_IDS.BINANCE_ATTESTATION;
-export const MOA_VERIFIER = verifierAddress(MOA_CIRCUIT, BSC_TESTNET_CHAIN_ID);
+/** The signer packages the sale takes, in the order of their contract argument. */
+export const MOA_SIGNER_VARIANTS = ['standard', 'android', 'android_factory'] as const satisfies readonly SignerVariant[];
+/** The verifier of each, as `MoaSale.verifierFor` must answer. */
+export const MOA_VERIFIERS: readonly string[] = MOA_SIGNER_VARIANTS.map(variant => variantVerifierAddress(MOA_CIRCUIT, BSC_TESTNET_CHAIN_ID, variant));
 /** MOA and the confidential test USD both have 6 decimals; one buys one. */
 export const MOA_DECIMALS = 6;
 /** MoaSale.LIMIT_PER_ROUND, in base units. The page checks the contract says the same. */
@@ -51,7 +54,7 @@ export const MOA_SCOPE_PATTERN = /^moa-sale:v1:[0-9a-f]{64}$/;
 export const MOA_SALE_ABI = [
   'function token() view returns (address)',
   'function usd() view returns (address)',
-  'function verifier() view returns (address)',
+  'function verifierFor(uint8) view returns (address)',
   'function signerRoot() view returns (bytes32)',
   'function oprfKeyHash() view returns (bytes32)',
   'function OPRF_DOMAIN() view returns (string)',
@@ -63,10 +66,10 @@ export const MOA_SALE_ABI = [
   'function buyActionHash(address) view returns (bytes32)',
   'function purchasedBy(bytes32) view returns (bytes32)',
   'function canReadPurchased(bytes32,address) view returns (bool)',
-  'function verifyBuyer(address,bytes,bytes32[]) view returns (bytes32)',
-  'function buy(bytes32,bytes,bytes,bytes32[])',
+  'function verifyBuyer(address,uint8,bytes,bytes32[]) view returns (bytes32)',
+  'function buy(bytes32,bytes,uint8,bytes,bytes32[])',
   'event Purchased(uint256 indexed round, bytes32 indexed nullifier, address indexed buyer, bytes32 amount)',
-  'error ProofRequired()', 'error ZeroAddress()', 'error InvalidPublicInputCount(uint256)', 'error InvalidPublicInputByte(uint256)',
+  'error UnknownSignerVariant(uint8)', 'error ProofRequired()', 'error ZeroAddress()', 'error InvalidPublicInputCount(uint256)', 'error InvalidPublicInputByte(uint256)',
   'error InvalidPublicInputField(uint256)', 'error IdentityProofNotAllowed()', 'error WrongBuyDomain()', 'error WrongBuyAction()',
   'error UntrustedIssuer()', 'error WrongOprfKey()', 'error WrongOprfDomain()', 'error WrongRoundScope(uint256)',
   'error AttestedAtNotUint64(uint256)', 'error AttestedAtTooOld(uint256,uint256)', 'error AttestedAtInFuture(uint256,uint256)',
@@ -127,7 +130,7 @@ export const moaScopeHash = (scope: string) => reduceOprfName(scope);
 
 export type SalePins = {
   scope: unknown; domainHash: unknown; actionHash: unknown; oprfDomain: unknown; oprfKeyHash: unknown;
-  verifier: unknown; signerRoot: unknown; limit: unknown;
+  verifiers: readonly unknown[]; signerRoot: unknown; limit: unknown;
 };
 
 /**
@@ -136,7 +139,7 @@ export type SalePins = {
  * or count it against something else.
  */
 export function assertExpectedSale(
-  pins: SalePins, expected: { scope: string; action: TypedAction; oprfDomain: string; oprfKeyHash: string; verifier: string },
+  pins: SalePins, expected: { scope: string; action: TypedAction; oprfDomain: string; oprfKeyHash: string; verifiers: readonly string[] },
 ): void {
   const { action } = expected;
   const same = (a: unknown, b: string) => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
@@ -146,7 +149,7 @@ export function assertExpectedSale(
     ['action', same(pins.actionHash, TypedDataEncoder.hashStruct(action.primaryType, action.types, action.message))],
     ['OPRF domain', pins.oprfDomain === expected.oprfDomain],
     ['OPRF key', same(pins.oprfKeyHash, expected.oprfKeyHash)],
-    ['verifier', same(pins.verifier, expected.verifier)],
+    ['verifiers', pins.verifiers.length === expected.verifiers.length && expected.verifiers.every((address, index) => same(pins.verifiers[index], address))],
     ['issuer list', same(pins.signerRoot, BINANCE_SIGNER_SET.root)],
     ['limit', pins.limit === MOA_LIMIT],
   ].filter(([, ok]) => !ok).map(([name]) => name);
@@ -158,6 +161,8 @@ function bytes32At(inputs: string[], start: number): string {
 }
 
 export type MoaBuyerProof = {
+  /** Which verifier checks this proof: the sale's `signerVariant` argument. */
+  signerVariant: number;
   requestId: string; proof: string; publicInputs: string[]; nullifier: string; scope: string; buyer: string;
   /** When the token was read, in unix seconds; the sale takes the proof for 15 minutes from here. */
   attestedAt: number;
@@ -175,9 +180,9 @@ export function prepareMoaBuyerProof(
     throw new Error('No completed proof was received. Please try again.');
   }
   if (result.circuit !== MOA_CIRCUIT) throw new Error(`A ${MOA_CIRCUIT} proof is required; this one is '${String(result.circuit)}'.`);
-  const signerVariant = proofSignerVariant(MOA_CIRCUIT, result.signerVariant, result.proof);
-  if (signerVariant !== 'standard') throw new Error(`The sale takes proofs made on an iPhone; this one was made by '${signerVariant}'.`);
-  if (result.chainId !== BSC_TESTNET_CHAIN_ID || result.verifierAddress?.toLowerCase() !== MOA_VERIFIER.toLowerCase()) {
+  const variant = proofSignerVariant(MOA_CIRCUIT, result.signerVariant, result.proof);
+  const verifier = variantVerifierAddress(MOA_CIRCUIT, BSC_TESTNET_CHAIN_ID, variant);
+  if (result.chainId !== BSC_TESTNET_CHAIN_ID || result.verifierAddress?.toLowerCase() !== verifier.toLowerCase()) {
     throw new Error('This proof does not use the sale\'s verifier on BSC testnet.');
   }
   const inputs = result.publicInputs;
@@ -204,7 +209,7 @@ export function prepareMoaBuyerProof(
   const attestedAt = BigInt(inputs[BINANCE.ATTESTED_AT]);
   if (attestedAt > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('The proof has a malformed check time. Please create a new proof.');
   return {
-    requestId, proof: result.proof, publicInputs: inputs.map(value => toBeHex(BigInt(value), 32)), nullifier, scope,
+    signerVariant: signerVariantArgument(variant), requestId, proof: result.proof, publicInputs: inputs.map(value => toBeHex(BigInt(value), 32)), nullifier, scope,
     buyer: String(action.message.buyer), attestedAt: Number(attestedAt),
   };
 }
@@ -245,7 +250,7 @@ export function purchasedAmountHandle(
 
 /** Sale errors that mean the proof itself must be replaced. */
 export const MOA_PROOF_ERRORS: readonly string[] = [
-  'ProofRequired', 'InvalidPublicInputCount', 'InvalidPublicInputByte', 'InvalidPublicInputField', 'IdentityProofNotAllowed',
+  'UnknownSignerVariant', 'ProofRequired', 'InvalidPublicInputCount', 'InvalidPublicInputByte', 'InvalidPublicInputField', 'IdentityProofNotAllowed',
   'WrongBuyDomain', 'WrongBuyAction', 'UntrustedIssuer', 'WrongOprfKey', 'WrongOprfDomain', 'WrongRoundScope',
   'AttestedAtNotUint64', 'AttestedAtTooOld', 'AttestedAtInFuture', 'InvalidProof',
 ];
@@ -258,6 +263,7 @@ export function moaErrorName(cause: unknown): string | undefined {
 }
 
 const CONTRACT_MESSAGES: Record<string, string> = {
+  UnknownSignerVariant: 'The sale does not know the app that made this proof. Update ZKProofport, then create a new proof.',
   WrongRoundScope: 'A new sale round has started since this proof was made. Create a new proof.',
   AttestedAtTooOld: 'This proof has expired: it can be used for 15 minutes. Create a new proof.',
   AttestedAtInFuture: 'This proof carries a time ahead of the network clock. Check the phone\'s date and time, then create a new proof.',

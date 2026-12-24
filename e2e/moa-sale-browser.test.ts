@@ -16,7 +16,7 @@ import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { chromium, devices, type Browser, type BrowserContext, type Page, type Route } from 'playwright-core';
+import { chromium, devices, webkit, type Browser, type BrowserContext, type Page, type Route } from 'playwright-core';
 import { Contract, ContractFactory, JsonRpcProvider, Wallet, id, toBeHex } from 'ethers';
 import { BSC_TESTNET_RPC, MOA_SALE_ABI, buildMoaBuyAction, expectedMoaScope } from '../lib/moa-sale';
 import { variantVerifierAddress } from '../lib/verifier-deployments';
@@ -79,7 +79,9 @@ async function useTheFork(context: BrowserContext) {
 
 /** Safari on a phone has no wallet: the page's own test wallet proves, tops up and buys. */
 it.each(['iPhone 15', 'Pixel 7'])('on %s, with no wallet: proves, is told it is short, tops up and buys', async device => {
-  const context = await browser.newContext({ ...devices[device] });
+  // Every iPhone browser is WebKit, and the encryption module has to run in it.
+  const phone = devices[device].defaultBrowserType === 'webkit' ? await webkit.launch({ headless: true }) : browser;
+  const context = await phone.newContext({ ...devices[device] });
   try {
     const page = await context.newPage();
     const errors: string[] = [];
@@ -117,7 +119,7 @@ it.each(['iPhone 15', 'Pixel 7'])('on %s, with no wallet: proves, is told it is 
     expect(new Set(funded)).toEqual(new Set([asked[0].inputs.action.message.buyer]));
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect(errors).toEqual([]);
-  } finally { await context.close(); }
+  } finally { await context.close(); if (phone !== browser) await phone.close(); }
 }, 480_000);
 
 it('connects, gets test USD, proves, encrypts and buys', async () => {

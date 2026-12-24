@@ -14,7 +14,7 @@
 # before using that directory for anything else; this script removes it.
 #
 # Needs: forge/anvil 1.4.3 on PATH ($HOME/.foundry/bin), `npm ci` here and in
-# contracts/, and for the browser `npx playwright-core install chromium-headless-shell`.
+# contracts/, and for the browser `npx playwright-core install chromium-headless-shell webkit`.
 set -euo pipefail
 
 part=${1:-both}

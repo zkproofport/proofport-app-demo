@@ -26,13 +26,14 @@ const B = (value: number) => BigInt(value);
 
 const x = vi.hoisted(() => ({
   sale: '' as string, reads: {} as Record<string, Mock<Call>>, sends: {} as Record<string, Mock<Call>>, order: [] as string[],
-  create: vi.fn(), poll: vi.fn(), qr: vi.fn(), block: vi.fn(), encrypt: vi.fn(), reveal: vi.fn(), open: vi.fn(), close: vi.fn(),
+  create: vi.fn(), poll: vi.fn(), qr: vi.fn(), block: vi.fn(), encrypt: vi.fn(), reveal: vi.fn(), open: vi.fn(), close: vi.fn(), walletConnect: vi.fn(),
 }));
 vi.mock('../lib/moa-sale', async importOriginal => {
   const lib = await importOriginal<typeof import('../lib/moa-sale')>();
   return { ...lib, moaSaleAddress: () => lib.moaSaleAddress(x.sale) };
 });
 vi.mock('../lib/moa-encryption', async importOriginal => ({ ...await importOriginal<object>(), openMoaEncryption: x.open }));
+vi.mock('../lib/walletconnect-provider', () => ({ DemoEthereumProvider: { init: x.walletConnect } }));
 vi.mock('../lib/sdk', async importOriginal => ({
   real: await importOriginal<typeof import('../lib/sdk')>(),
   createSDK: () => ({ createRelayRequest: x.create, pollResult: x.poll, generateQRCode: x.qr, disconnect: () => {} }),
@@ -143,10 +144,14 @@ describe('before a purchase', () => {
     for (const words of ['Testnet demo', 'fictional brand, not affiliated with Binance', 'no value', 'buying wallet’s address', 'are public']) expect(text()).toContain(words);
     expect(text()).toContain('1,000 MOA a round');
   });
-  it('without a wallet in the browser, says so', async () => {
+  it('without a wallet in the browser, reaches for a wallet app and says beside the button why it did not connect', async () => {
     delete (window as Window & { ethereum?: unknown }).ethereum;
+    x.walletConnect.mockRejectedValue(new Error('Connection request reset. Please try again.'));
     await connect();
-    expect(alert()).toMatch(/browser with an Ethereum wallet/);
+    expect(x.walletConnect).toHaveBeenCalledTimes(1);
+    expect(alert()).toBe('Connection request reset. Please try again.');
+    expect(button('Connect wallet').closest('li')!.contains(host.querySelector('[role="alert"]'))).toBe(true);
+    expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
   });
   it('adds BSC testnet to a wallet that does not know it', async () => {
     wallet.chain = '0x1';

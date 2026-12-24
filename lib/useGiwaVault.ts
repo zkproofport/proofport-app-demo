@@ -1,21 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserProvider, Contract, JsonRpcProvider, TypedDataEncoder, isAddress, toBeHex, type Eip1193Provider } from 'ethers';
+import { BrowserProvider, Contract, JsonRpcProvider, TypedDataEncoder, isAddress, toBeHex } from 'ethers';
 import { CIRCUIT_IDS, ProofportSDK, type RelayProofResult, type SignerVariant } from '@zkproofport-app/sdk';
 import { getPinnedOprfKeyHash } from '@zkproofport-app/core';
 import { GIWA_CHAIN_ID, prepareGiwaMembershipProof } from './giwa-membership';
 import { DEMO_OPRF_DOMAIN, oprfEnvironmentForChain } from './oprf';
 import { signerVariantArgument } from './verifier-deployments';
 import { createSDK } from './sdk';
+import { activeWallet, openWallet, watchWallet } from './wallet-connection';
 import { DEMO_PROOF_WAIT_MS, describeFailure, isPendingRelayStatus, settleRelayResult } from './relay-outcome';
-import { EXPLORER, GIWA_RPC, TOKEN_ABI, TOKEN_ADDRESS, VAULT_ABI, VAULT_ADDRESS, VAULT_PROOF_ERRORS, buildGiwaDepositAction, guardGiwaWalletProvider, parseVaultAmount, vaultErrorMessage, vaultErrorName, waitForVaultReceipt } from './giwa-vault';
+import { EXPLORER, GIWA_RPC, GIWA_WALLET_PARAMS, TOKEN_ABI, TOKEN_ADDRESS, VAULT_ABI, VAULT_ADDRESS, VAULT_PROOF_ERRORS, buildGiwaDepositAction, guardGiwaWalletProvider, parseVaultAmount, vaultErrorMessage, vaultErrorName, waitForVaultReceipt } from './giwa-vault';
 
-type WalletProvider = Eip1193Provider & { on?: (event: string, listener: (...args: unknown[]) => void) => void; removeListener?: (event: string, listener: (...args: unknown[]) => void) => void };
 type Phase = 'idle' | 'checking' | 'blocked' | 'requesting' | 'waiting' | 'verifying' | 'ready' | 'approving' | 'depositing' | 'withdrawing' | 'success';
 type BoundProof = { proof: string; publicInputs: string[]; scope: string; amount: bigint; account: string; signerVariant: SignerVariant };
 type Balances = { wallet: bigint | null; deposited: bigint | null; total: bigint; allowance: bigint | null };
-const injected = () => (window as Window & { ethereum?: WalletProvider }).ethereum;
 const timeout = async <T,>(promise: Promise<T>, ms = 30000): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try { return await Promise.race([promise, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The request timed out. Please try again.')), ms); })]); }
@@ -75,33 +74,20 @@ export function useGiwaVault() {
     return () => { clearInterval(timer); readVersion.current++; };
   }, [refresh]);
   useEffect(() => {
-    const provider = injected();
     const changed = () => {
       // Both the proof and transaction belong to the connected account.
       walletVersion.current++; reset(); setAccount(''); setBalances(null);
       setError('Wallet or network changed. Reconnect your wallet and generate a new proof.');
     };
-    provider?.on?.('accountsChanged', changed); provider?.on?.('chainChanged', changed);
-    return () => { provider?.removeListener?.('accountsChanged', changed); provider?.removeListener?.('chainChanged', changed); version.current++; sdk.current?.disconnect(); rpc.current?.destroy(); rpc.current = null; };
+    const unwatch = watchWallet(changed);
+    return () => { unwatch(); version.current++; sdk.current?.disconnect(); rpc.current?.destroy(); rpc.current = null; };
   }, []);
 
   async function connect() {
     if (walletBusy.current || locked.current) return;
     walletBusy.current = true; setConnecting(true); setError('');
     try {
-      const provider = injected();
-      if (!provider) throw new Error('Open this page in a browser with an Ethereum wallet, such as MetaMask.');
-      const accounts = await provider.request({ method: 'eth_requestAccounts' }) as string[];
-      if (!accounts[0] || !isAddress(accounts[0])) throw new Error('Select an Ethereum account in your wallet.');
-      const chainId = '0x' + GIWA_CHAIN_ID.toString(16);
-      if (Number(await provider.request({ method: 'eth_chainId' })) !== GIWA_CHAIN_ID) {
-        try { await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId }] }); }
-        catch (cause) {
-          if ((cause as { code?: number }).code !== 4902) throw cause;
-          await provider.request({ method: 'wallet_addEthereumChain', params: [{ chainId, chainName: 'GIWA Sepolia', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: [GIWA_RPC], blockExplorerUrls: [EXPLORER] }] });
-          await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId }] });
-        }
-      }
+      const provider = await openWallet(GIWA_WALLET_PARAMS);
       const connectedVersion = walletVersion.current;
       const latest = await provider.request({ method: 'eth_accounts' }) as string[];
       if (!latest[0] || !isAddress(latest[0]) || Number(await provider.request({ method: 'eth_chainId' })) !== GIWA_CHAIN_ID || connectedVersion !== walletVersion.current) throw new Error('Reconnect your wallet on GIWA Sepolia.');
@@ -111,7 +97,7 @@ export function useGiwaVault() {
   }
 
   async function signer(isCurrent: () => boolean) {
-    const provider = injected();
+    const provider = activeWallet();
     if (!provider || !account) throw new Error('Connect the operational wallet first.');
     const accounts = await provider.request({ method: 'eth_accounts' }) as string[];
     if (accounts[0]?.toLowerCase() !== account.toLowerCase() || Number(await provider.request({ method: 'eth_chainId' })) !== GIWA_CHAIN_ID) throw new Error('Reconnect the operational wallet on GIWA Sepolia.');

@@ -1,13 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserProvider, Contract, JsonRpcProvider, ZeroHash, isAddress, type Eip1193Provider, type JsonRpcSigner } from 'ethers';
+import { BrowserProvider, Contract, JsonRpcProvider, ZeroHash, isAddress, type JsonRpcSigner } from 'ethers';
 import { ProofportSDK, type RelayProofResult } from '@zkproofport-app/sdk';
 import { getPinnedOprfKeyHash } from '@zkproofport-app/core';
 import { DEMO_OPRF_DOMAIN, oprfEnvironmentForChain } from './oprf';
 import { createSDK } from './sdk';
 import { waitForVaultReceipt } from './giwa-vault';
 import { guardWalletProvider } from './wallet-provider';
+import { activeWallet, openWallet, watchWallet, type WalletProvider } from './wallet-connection';
 import { DEMO_PROOF_WAIT_MS, describeFailure, isPendingRelayStatus, settleRelayResult } from './relay-outcome';
 import { openMoaEncryption, type EncryptedRef, type MoaEncryption } from './moa-encryption';
 import {
@@ -18,7 +19,6 @@ import {
 } from './moa-sale';
 import { signerVariantArgument } from './verifier-deployments';
 
-type WalletProvider = Eip1193Provider & { on?: (event: string, listener: (...args: unknown[]) => void) => void; removeListener?: (event: string, listener: (...args: unknown[]) => void) => void };
 
 /**
  * Where the buyer's proof stands. `ended` is a request the app declined or let
@@ -41,7 +41,6 @@ const STALE_WALLET = 'Wallet or network changed. Reconnect the buying wallet and
 const PROVING: readonly MoaPhase[] = ['requesting', 'waiting', 'verifying'];
 const HIDDEN: MoaBalances = { moa: null, usd: null, purchased: null };
 const BSC_TESTNET = { id: BSC_TESTNET_CHAIN_ID, name: 'BSC testnet' };
-const injected = () => (window as Window & { ethereum?: WalletProvider }).ethereum;
 const timeout = async <T,>(promise: Promise<T>, ms = 30000): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try { return await Promise.race([promise, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The request timed out. Please try again.')), ms); })]); }
@@ -116,7 +115,6 @@ export function useMoaSale() {
     return () => clearInterval(timer);
   }, [refresh]);
   useEffect(() => {
-    const provider = injected();
     const changed = () => {
       // The proof names the connected wallet, and every amount on the page is that wallet's.
       walletVersion.current++; locked.current = false;
@@ -124,9 +122,9 @@ export function useMoaSale() {
       setAccount(''); setPhase('idle'); setStep(null); setBalances(HIDDEN); setPurchase(null); setUsdAdded(false); setTxHash('');
       setError(STALE_WALLET);
     };
-    provider?.on?.('accountsChanged', changed); provider?.on?.('chainChanged', changed);
+    const unwatch = watchWallet(changed);
     return () => {
-      provider?.removeListener?.('accountsChanged', changed); provider?.removeListener?.('chainChanged', changed);
+      unwatch();
       walletVersion.current++; proofVersion.current++;
       sdk.current?.disconnect(); closeEncryption(); rpc.current?.destroy(); rpc.current = null;
     };
@@ -136,19 +134,7 @@ export function useMoaSale() {
     if (locked.current || requesting.current) return;
     locked.current = true; setConnecting(true); setError('');
     try {
-      const provider = injected();
-      if (!provider) throw new Error('Open this page in a browser with an Ethereum wallet, such as MetaMask.');
-      const accounts = await provider.request({ method: 'eth_requestAccounts' }) as string[];
-      if (!accounts[0] || !isAddress(accounts[0])) throw new Error('Select an account in your wallet.');
-      const { chainId } = BSC_TESTNET_WALLET_PARAMS;
-      if (Number(await provider.request({ method: 'eth_chainId' })) !== BSC_TESTNET_CHAIN_ID) {
-        try { await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId }] }); }
-        catch (cause) {
-          if ((cause as { code?: number }).code !== 4902) throw cause;
-          await provider.request({ method: 'wallet_addEthereumChain', params: [BSC_TESTNET_WALLET_PARAMS] });
-          await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId }] });
-        }
-      }
+      const provider = await openWallet(BSC_TESTNET_WALLET_PARAMS);
       // The switch above fires chainChanged, so the wallet is read again rather than trusted from before it.
       const settled = walletVersion.current;
       const latest = await provider.request({ method: 'eth_accounts' }) as string[];
@@ -163,7 +149,7 @@ export function useMoaSale() {
 
   /** The connected wallet, checked again right before it signs anything. */
   async function currentWallet(isCurrent: () => boolean): Promise<{ provider: WalletProvider; signer: JsonRpcSigner }> {
-    const provider = injected();
+    const provider = activeWallet();
     if (!provider) throw new Error('Connect the buying wallet first.');
     const accounts = await provider.request({ method: 'eth_accounts' }) as string[];
     if (accounts[0]?.toLowerCase() !== account.toLowerCase() || Number(await provider.request({ method: 'eth_chainId' })) !== BSC_TESTNET_CHAIN_ID) {

@@ -7,6 +7,11 @@ export const VAULT_ADDRESS = '0x841815beE92bD3736fC8F484274182eD51394b22';
 export const TOKEN_ADDRESS = '0x417573024528f3c9daD782eF5316E992F3029e81';
 export const GIWA_RPC = 'https://sepolia-rpc.giwa.io';
 export const EXPLORER = 'https://sepolia-explorer.giwa.io';
+/** What a wallet needs to add the network. */
+export const GIWA_WALLET_PARAMS = Object.freeze({
+  chainId: '0x' + GIWA_CHAIN_ID.toString(16), chainName: 'GIWA Sepolia', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+  rpcUrls: [GIWA_RPC], blockExplorerUrls: [EXPLORER],
+});
 export const TOKEN_DECIMALS = 6;
 export const TOKEN_ABI = [
   'function balanceOf(address) view returns (uint256)',

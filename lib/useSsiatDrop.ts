@@ -1,21 +1,21 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserProvider, Contract, JsonRpcProvider, TypedDataEncoder, isAddress, type Eip1193Provider } from 'ethers';
+import { BrowserProvider, Contract, JsonRpcProvider, TypedDataEncoder, isAddress } from 'ethers';
 import { ProofportSDK, type RelayProofResult } from '@zkproofport-app/sdk';
 import { getPinnedOprfKeyHash } from '@zkproofport-app/core';
 import { GIWA_CHAIN_ID } from './giwa-membership';
 import { DEMO_OPRF_DOMAIN, oprfEnvironmentForChain } from './oprf';
 import { signerVariantArgument } from './verifier-deployments';
 import { createSDK } from './sdk';
-import { EXPLORER, GIWA_RPC, guardGiwaWalletProvider, waitForVaultReceipt } from './giwa-vault';
+import { activeWallet, openWallet, watchWallet } from './wallet-connection';
+import { EXPLORER, GIWA_RPC, GIWA_WALLET_PARAMS, guardGiwaWalletProvider, waitForVaultReceipt } from './giwa-vault';
 import { DEMO_PROOF_WAIT_MS, describeFailure, isPendingRelayStatus, settleRelayResult } from './relay-outcome';
 import {
   SSIAT_CIRCUIT, SSIAT_DROP_ABI, SSIAT_PROOF_ERRORS, SSIAT_SCOPE_PATTERN, buildSsiatClaimAction, expectedSsiatScope,
   prepareSsiatClaimProof, ssiatDropAddress, ssiatErrorMessage, ssiatErrorName, type SsiatClaimProof,
 } from './ssiat-drop';
 
-type WalletProvider = Eip1193Provider & { on?: (event: string, listener: (...args: unknown[]) => void) => void; removeListener?: (event: string, listener: (...args: unknown[]) => void) => void };
 
 /**
  * Where a claim stands.
@@ -35,7 +35,6 @@ const REFRESH_AFTER_CLAIM_DELAY_MS = 1000;
 const STALE_WALLET = 'Wallet or network changed. Reconnect the recipient wallet and generate a new proof.';
 const BUSY: readonly SsiatPhase[] = ['requesting', 'waiting', 'verifying', 'claiming'];
 const TOKEN_ABI = ['function balanceOf(address) view returns (uint256)'];
-const injected = () => (window as Window & { ethereum?: WalletProvider }).ethereum;
 const timeout = async <T,>(promise: Promise<T>, ms = 30000): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try { return await Promise.race([promise, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The request timed out. Please try again.')), ms); })]); }
@@ -122,33 +121,20 @@ export function useSsiatDrop() {
     return () => { clearInterval(timer); readVersion.current++; };
   }, [refresh]);
   useEffect(() => {
-    const provider = injected();
     const changed = () => {
       // The proof is bound to the connected recipient; a different wallet or chain voids it.
       walletVersion.current++; reset(); setAccount('');
       setError(STALE_WALLET);
     };
-    provider?.on?.('accountsChanged', changed); provider?.on?.('chainChanged', changed);
-    return () => { provider?.removeListener?.('accountsChanged', changed); provider?.removeListener?.('chainChanged', changed); version.current++; sdk.current?.disconnect(); rpc.current?.destroy(); rpc.current = null; };
+    const unwatch = watchWallet(changed);
+    return () => { unwatch(); version.current++; sdk.current?.disconnect(); rpc.current?.destroy(); rpc.current = null; };
   }, []);
 
   async function connect() {
     if (walletBusy.current || locked.current) return;
     walletBusy.current = true; setConnecting(true); setError('');
     try {
-      const provider = injected();
-      if (!provider) throw new Error('Open this page in a browser with an Ethereum wallet, such as MetaMask.');
-      const accounts = await provider.request({ method: 'eth_requestAccounts' }) as string[];
-      if (!accounts[0] || !isAddress(accounts[0])) throw new Error('Select an Ethereum account in your wallet.');
-      const chainId = '0x' + GIWA_CHAIN_ID.toString(16);
-      if (Number(await provider.request({ method: 'eth_chainId' })) !== GIWA_CHAIN_ID) {
-        try { await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId }] }); }
-        catch (cause) {
-          if ((cause as { code?: number }).code !== 4902) throw cause;
-          await provider.request({ method: 'wallet_addEthereumChain', params: [{ chainId, chainName: 'GIWA Sepolia', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: [GIWA_RPC], blockExplorerUrls: [EXPLORER] }] });
-          await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId }] });
-        }
-      }
+      const provider = await openWallet(GIWA_WALLET_PARAMS);
       const connectedVersion = walletVersion.current;
       const latest = await provider.request({ method: 'eth_accounts' }) as string[];
       if (!latest[0] || !isAddress(latest[0]) || Number(await provider.request({ method: 'eth_chainId' })) !== GIWA_CHAIN_ID || connectedVersion !== walletVersion.current) throw new Error('Reconnect your wallet on GIWA Sepolia.');
@@ -248,7 +234,7 @@ export function useSsiatDrop() {
     setError(''); setTxHash(''); setPhase('claiming');
     try {
       const address = ssiatDropAddress();
-      const provider = injected();
+      const provider = activeWallet();
       if (!provider) throw new Error('Connect the recipient wallet first.');
       const accounts = await provider.request({ method: 'eth_accounts' }) as string[];
       if (accounts[0]?.toLowerCase() !== account.toLowerCase() || Number(await provider.request({ method: 'eth_chainId' })) !== GIWA_CHAIN_ID) {

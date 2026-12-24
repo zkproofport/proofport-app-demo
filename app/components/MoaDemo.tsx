@@ -6,6 +6,7 @@ import { useMoaSale, type MoaPhase, type MoaStep } from '@/lib/useMoaSale';
 import { BSC_TESTNET_EXPLORER, BSC_TESTNET_FAUCET, MOA_LIMIT, MOA_PROOF_LIFETIME_SECONDS, MOA_SIGNER_VARIANTS, MOA_VERIFIERS, displayAmount } from '@/lib/moa-sale';
 import { ZKPROOFPORT_SYMBOL } from '@/lib/brand';
 import { isMobileDevice } from '@/lib/device';
+import { walletApp } from '@/lib/wallet-connection';
 import AppDownloads from './AppDownloads';
 import './moa.css';
 
@@ -54,7 +55,9 @@ export default function MoaDemo() {
   const waitingText = proving ? WAITING_TEXT[phase] : undefined;
   if (proving && !waitingText) throw new Error(`No Moa wording for phase '${phase}'. Known: ${Object.keys(WAITING_TEXT).join(', ')}.`);
   const locked = working || proving || flow.connecting;
-  const running = <p className="moa-pending" role="status"><span className="moa-spinner" />{step && STEP_TEXT[step]}</p>;
+  // A phone browser may not open the wallet app by itself for each confirmation.
+  const app = mobile && step ? walletApp() : null;
+  const running = <p className="moa-pending" role="status"><span className="moa-spinner" />{step && STEP_TEXT[step]}{app && <a href={app.href}>Open {app.name}<ArrowUpRight size={14} /></a>}</p>;
   const usdRunning = step !== null && USD_STEPS.includes(step);
 
   function submit(event: FormEvent) {
@@ -96,6 +99,7 @@ export default function MoaDemo() {
             {account ? <p title={account}>{short(account)} on BSC testnet</p> : <>
               <p>This can be any wallet. It does not need to hold your BABT.</p>
               <button type="button" className="moa-primary" onClick={() => void flow.connect()} disabled={locked}>{flow.connecting ? 'Connecting…' : 'Connect wallet'}</button>
+              {flow.error && <p className="moa-error" role="alert">{flow.error}</p>}
             </>}
           </Step>
           <Step number={2} title="Get test USD" done={flow.usdAdded || purchase !== null || (balances.usd !== null && balances.usd > BigInt(0))}>
@@ -138,7 +142,7 @@ export default function MoaDemo() {
             </div>}
           </Step>
         </ol>}
-        {flow.error && <p className="moa-error" role="alert">{flow.error}</p>}
+        {account && flow.error && <p className="moa-error" role="alert">{flow.error}</p>}
         {flow.txHash && !purchase && <a className="moa-tx" href={txLink(flow.txHash)} target="_blank" rel="noreferrer">Track transaction<ArrowUpRight size={14} /></a>}
       </section>
     </div>

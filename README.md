@@ -188,7 +188,8 @@ DEMO_API_KEY=your-api-key
 ### Dedicated circuit demos
 
 Each circuit has an English proof flow. GIWA, KYC, country and work email use
-distinct example dApp layouts. The navigation shows Gotgan, Ssiat and Townhall.
+distinct example dApp layouts. The navigation shows Gotgan, Ssiat, Townhall
+and Moa.
 Gotgan opens by default. The visible tabs are set by `SHOWN_TABS` in
 `app/components/DemoTabs.tsx`. The other tabs below open by their direct URL.
 **All demos** retains the original explorer and its request code. Switching
@@ -202,6 +203,7 @@ Markets shows the received proof's byte count, abbreviated bytes and public-inpu
 | GIWA | Gotgan: action-authorized dKRW testnet vault | `/?tab=giwa` | `giwa_attestation` |
 | Seed drop | Ssiat: testnet seed drop for GIWA Playground faucet wallets | `/?tab=ssiat` | `dojang_playground` |
 | Human Passport | Townhall: human-only discussion board | `/?tab=passport` | `human_passport_score` |
+| Binance KYC | Moa: example token sale for verified buyers | `/?tab=binance` | `binance_attestation` |
 | KYC | Common: Coinbase KYC DeFi interface | `/?tab=kyc` | `coinbase_attestation` |
 | Country | Borderless: country blocklist exclusion | `/?tab=country` | `coinbase_country_attestation` |
 | Work email | zk blind: anonymous workplace community | `/?tab=email` | `oidc_domain_attestation` |

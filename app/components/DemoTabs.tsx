@@ -21,6 +21,7 @@ const TABS: readonly TabRow[] = [
   { id: 'passport', label: 'Townhall', status: 'Live' },
   { id: 'giwa', label: 'Gotgan', status: 'PoC' },
   { id: 'ssiat', label: 'Ssiat', status: 'PoC' },
+  { id: 'binance', label: 'Moa', status: 'PoC' },
   { id: 'all', label: 'All demos' },
 ];
 
@@ -34,7 +35,7 @@ const TABS: readonly TabRow[] = [
  * (e2e/relay-outcomes-browser.test.ts) checks how a relay request ends through
  * `?tab=kyc` and `?tab=all`.
  */
-export const SHOWN_TABS: readonly [Tab, ...Tab[]] = ['giwa', 'ssiat', 'passport'];
+export const SHOWN_TABS: readonly [Tab, ...Tab[]] = ['giwa', 'ssiat', 'passport', 'binance'];
 function tabRow(id: Tab): TabRow {
   const row = TABS.find(item => item.id === id);
   if (!row) throw new Error(`No tab '${id}'. Known: ${TABS.map(item => item.id).join(', ')}.`);
@@ -85,6 +86,12 @@ export default function DemoTabs({ children }: { children: ReactNode }) {
     icon.rel = 'icon'; icon.type = type; icon.href = href; icon.sizes.add('any');
     document.head.appendChild(icon);
     return () => { cancelAnimationFrame(frame); icon.remove(); };
+  }, [tab]);
+
+  // On a phone the tab row scrolls: a demo opened by its address must not leave
+  // its own tab outside the screen.
+  useEffect(() => {
+    document.getElementById(`demo-tab-${tab}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [tab]);
 
   function select(next: Tab) {

@@ -91,10 +91,14 @@ describe('verifier table', () => {
     // Core pins these, but the demo does not accept them: the allowlist decides, not core's reach.
     ['coinbase_attestation', 1, /No coinbase_attestation verifier on chain 1\. Known chains: 8453, 84532/],
     ['coinbase_attestation', 11155111, /No coinbase_attestation verifier on chain 11155111/],
-    ['mdl_kr_age', 84532, /No verifier table for circuit 'mdl_kr_age'\. Known: giwa_attestation, dojang_playground, coinbase_attestation, coinbase_country_attestation, oidc_domain_attestation, human_passport_score\.$/],
+    ['mdl_kr_age', 84532, /No verifier table for circuit 'mdl_kr_age'\. Known: giwa_attestation, dojang_playground, coinbase_attestation, coinbase_country_attestation, oidc_domain_attestation, human_passport_score, binance_attestation\.$/],
     // Core pins Human Passport on Sepolia too; the app verifies it on Base and Base Sepolia only.
     ['human_passport_score', 11155111, /No human_passport_score verifier on chain 11155111\. Known chains: 8453, 84532/],
     ['human_passport_score', 10, /No human_passport_score verifier on chain 10\./],
+    // Binance KYC is verified on BSC testnet only; its token is on mainnet (56).
+    ['binance_attestation', 56, /No binance_attestation verifier on chain 56\. Known chains: 97/],
+    ['binance_attestation', 84532, /No binance_attestation verifier on chain 84532\. Known chains: 97/],
+    ['coinbase_attestation', 97, /No coinbase_attestation verifier on chain 97/],
     ['__proto__', 84532, /No verifier table for circuit '__proto__'/],
     ['constructor', 84532, /No verifier table for circuit 'constructor'/],
     ['코인베이스', 84532, /No verifier table for circuit '코인베이스'/],

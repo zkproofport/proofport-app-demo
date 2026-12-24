@@ -18,6 +18,7 @@ export const VERIFIER_DEPLOYMENTS: Record<string, readonly number[]> = {
   [CIRCUIT_IDS.COINBASE_COUNTRY_ATTESTATION]: [8453, 84532],
   [CIRCUIT_IDS.OIDC_DOMAIN_ATTESTATION]: [8453, 84532],
   [CIRCUIT_IDS.HUMAN_PASSPORT_SCORE]: [8453, 84532],
+  [CIRCUIT_IDS.BINANCE_ATTESTATION]: [97],
 };
 
 const own = (table: object, key: PropertyKey) => Object.prototype.hasOwnProperty.call(table, key);

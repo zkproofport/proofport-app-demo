@@ -22,6 +22,8 @@ export const GIWA_RETIRED_VERIFIER = '0xa272056866453f0182426a29b9ca6382d6c6a060
  */
 export const STAGING_OPRF_KEY_HASHES = Object.freeze({
   coinbase_attestation: '0x2017e23a0f09fa9fcf236e18814ae9d2456a566a93eb9b711a31a30880984662',
+  // On loan from Coinbase KYC until Binance KYC has its own key.
+  binance_attestation: '0x2017e23a0f09fa9fcf236e18814ae9d2456a566a93eb9b711a31a30880984662',
   coinbase_country_attestation: '0x2ef26b3f9aafed09448475952b6e08b04d9e38ef6379fd51b9504ef936818edc',
   giwa_attestation: '0x1b3db1bf23c48b9d61663f78f3d92e9ff942954143b0c445e6bf2be86ffb1c48',
   dojang_playground: '0x039ecd4ea1875bb5c7f7a1bfae692cab271e3f3f25df4e5ab691fcb17586e6d1',

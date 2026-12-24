@@ -7,19 +7,19 @@ import DemoTabs, { SHOWN_TABS } from '../app/components/DemoTabs';
 import { DEMOS, demoById, type DemoId } from '../lib/demo-catalog';
 
 /**
- * The navigation shows Gotgan, Ssiat and Townhall. Other demos are available
+ * The navigation shows Gotgan, Ssiat, Townhall and Moa. Other demos are available
  * by direct URL but have no tab or panel on the initial page.
  *
  * `SHOWN_TABS` in app/components/DemoTabs.tsx is the switch. Every test here
  * fails if it lists another tab, or if the navigation or the panels stop
  * reading it.
  */
-const SHOWN: DemoId[] = ['giwa', 'ssiat', 'passport'];
+const SHOWN: DemoId[] = ['giwa', 'ssiat', 'passport', 'binance'];
 const HIDDEN: DemoId[] = ['kyc', 'country', 'email'];
 const ALL_DEMOS_MARKER = 'all-demos-page-content';
 
 describe('the switch', () => {
-  it('lists exactly Gotgan, Ssiat and Townhall', () => {
+  it('lists exactly Gotgan, Ssiat, Townhall and Moa', () => {
     expect([...SHOWN_TABS]).toEqual(SHOWN);
   });
 
@@ -38,6 +38,7 @@ describe('the first render (what the server sends)', () => {
     expect(html).toContain('>Gotgan<');
     expect(html).toContain('>Ssiat<');
     expect(html).toContain('>Townhall<');
+    expect(html).toContain('>Moa<');
   });
 
   it('has one panel for each visible tab', () => {
@@ -117,7 +118,7 @@ describe('in the browser', () => {
     expect(mounted()).toEqual(['giwa']);
   });
 
-  it.each(['ssiat', 'passport'])('clicking %s opens its panel and updates the URL', async id => {
+  it.each(['ssiat', 'passport', 'binance'])('clicking %s opens its panel and updates the URL', async id => {
     await open('/');
     await act(async () => { host.querySelector<HTMLButtonElement>(`#demo-tab-${id}`)!.click(); });
     expect(visible()).toEqual([id]);
@@ -131,14 +132,23 @@ describe('in the browser', () => {
     await key('ArrowRight');
     expect(visible()).toEqual(['passport']);
     await key('ArrowRight');
+    expect(visible()).toEqual(['binance']);
+    await key('ArrowRight');
     expect(visible()).toEqual(['giwa']);
     await key('ArrowLeft');
-    expect(visible()).toEqual(['passport']);
+    expect(visible()).toEqual(['binance']);
     await key('Home');
     expect(visible()).toEqual(['giwa']);
     await key('End');
-    expect(visible()).toEqual(['passport']);
+    expect(visible()).toEqual(['binance']);
     expect(mounted().sort()).toEqual([...SHOWN].sort());
+  });
+
+  it('a tab opened by its address is scrolled into the tab row', async () => {
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.id); };
+    try { await open('/?tab=binance'); } finally { delete (Element.prototype as Partial<Element>).scrollIntoView; }
+    expect(scrolled.at(-1)).toBe('demo-tab-binance');
   });
 
   it('an unknown tab in the address opens Gotgan', async () => {

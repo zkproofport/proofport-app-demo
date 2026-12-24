@@ -20,6 +20,7 @@ export const CARD_SCOPES: Record<DemoId, string> = {
   country: 'zkproofport-demo:borderless:country',
   email: 'zkproofport-demo:zk-blind:email',
   passport: 'zkproofport-demo:townhall:passport',
+  binance: 'zkproofport-demo:moa:binance',
 };
 
 /** The "Try it live." section further down, by the circuit each panel requests. */

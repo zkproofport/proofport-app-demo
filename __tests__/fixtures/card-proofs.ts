@@ -4,7 +4,7 @@ import {
   HUMAN_PASSPORT_SCORE_PUBLIC_INPUT_LAYOUT as PASSPORT, HUMAN_PASSPORT_SCORER_IDS, OIDC_DOMAIN_ATTESTATION_PUBLIC_INPUT_LAYOUT as OIDC,
   evmProofByteLength, getCircuitPackage, humanPassportScoreUnits, type RelayProofResult, type SignerVariant,
 } from '@zkproofport-app/sdk';
-import { COINBASE_ATTESTATION_PUBLIC_INPUT_COUNT, OIDC_PUBLIC_INPUT_COUNT, reduceOprfName } from '@zkproofport-app/core';
+import { BINANCE_ATTESTATION_PUBLIC_INPUT_COUNT, BINANCE_ATTESTATION_PUBLIC_INPUT_LAYOUT as BINANCE, BINANCE_SIGNER_SET, COINBASE_ATTESTATION_PUBLIC_INPUT_COUNT, OIDC_PUBLIC_INPUT_COUNT, reduceOprfName } from '@zkproofport-app/core';
 import { getBytes, keccak256, toUtf8Bytes } from 'ethers';
 import { DEMO_DOMAIN_FIELD, stagingOprfKeyHash } from './giwa';
 import { COINBASE_SIGNER_ROOT, DEFAULT_OPTIONS, parseMinScore, type DemoOptions } from '../../lib/demo-policy';
@@ -19,7 +19,7 @@ import { variantVerifierAddress } from '../../lib/verifier-deployments';
  */
 export const field = (value: number | bigint) => `0x${value.toString(16).padStart(64, '0')}`;
 
-export type CardDemo = 'kyc' | 'country' | 'email' | 'passport';
+export type CardDemo = 'kyc' | 'country' | 'email' | 'passport' | 'binance';
 
 /**
  * Per demo: count, and where the scope sits. A wallet credential publishes its
@@ -37,6 +37,7 @@ export const LAYOUT: Record<CardDemo, CardLayout> = {
   country: { count: COINBASE_COUNTRY_PUBLIC_INPUT_COUNT, kind: 'oprf', oprf: oprf(COUNTRY) },
   email: { count: OIDC_PUBLIC_INPUT_COUNT, kind: 'bytes', bytesAt: OIDC.SCOPE_START },
   passport: { count: HUMAN_PASSPORT_SCORE_PUBLIC_INPUT_COUNT, kind: 'oprf', oprf: oprf(PASSPORT) },
+  binance: { count: BINANCE_ATTESTATION_PUBLIC_INPUT_COUNT, kind: 'oprf', oprf: oprf(BINANCE) },
 };
 /** A nullifier is a field element, below the BN254 modulus. */
 export const CARD_NULLIFIER = '0x' + '0c'.repeat(32);
@@ -84,16 +85,23 @@ export function cardInputs(id: CardDemo, scope: string, options: DemoOptions = D
     values[PASSPORT.SCORER_ID] = field(HUMAN_PASSPORT_SCORER_IDS[0]);
     values[PASSPORT.NOW] = field(Math.floor(Date.now() / 1000));
   }
+  if (id === 'binance') {
+    put(BINANCE.MERKLE_ROOT_START, getBytes(BINANCE_SIGNER_SET.root));
+    values[BINANCE.ATTESTED_AT] = field(Math.floor(Date.now() / 1000));
+  }
   return values;
 }
 
-/** A completed relay result for one card demo, as the app sends it on Base Sepolia. */
+/** The testnet each card's proof comes back from. */
+export const CARD_CHAIN: Record<CardDemo, number> = { kyc: 84532, country: 84532, email: 84532, passport: 84532, binance: 97 };
+
+/** A completed relay result for one card demo, as the staging app sends it. */
 export function cardResult(id: CardDemo, requestId: string, scope: string, options: DemoOptions = DEFAULT_OPTIONS, variant: SignerVariant = 'standard'): RelayProofResult {
   const demo = demoById(id as DemoId);
   if (!demo) throw new Error(`No demo '${id}'.`);
   return {
     requestId, circuit: demo.circuit, status: 'completed', proof: proofHex(demo.circuit, variant), publicInputs: cardInputs(id, scope, options),
-    chainId: 84532, verifierAddress: variantVerifierAddress(demo.circuit, 84532, variant),
+    chainId: CARD_CHAIN[id], verifierAddress: variantVerifierAddress(demo.circuit, CARD_CHAIN[id], variant),
     ...(variant !== 'standard' && { signerVariant: variant }),
   };
 }

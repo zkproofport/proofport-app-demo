@@ -20,6 +20,7 @@ const CHAIN_OPRF_ENVIRONMENTS: Readonly<Record<number, OprfEnvironment>> = Objec
   8453: 'production',
   84532: 'staging',
   91342: 'staging',
+  97: 'staging',
 });
 
 export function oprfEnvironmentForChain(chainId: number): OprfEnvironment {

@@ -6,6 +6,7 @@ import {
   type CircuitInputs, type ProofResponse, type RelayProofResult,
 } from '@zkproofport-app/sdk';
 import {
+  BINANCE_ATTESTATION_PUBLIC_INPUT_COUNT, BINANCE_ATTESTATION_PUBLIC_INPUT_LAYOUT as BINANCE, BINANCE_SIGNER_SET,
   COINBASE_ATTESTATION_PUBLIC_INPUT_COUNT, COINBASE_SIGNER_SET, OIDC_PUBLIC_INPUT_COUNT, type CountryCondition,
 } from '@zkproofport-app/core';
 import { keccak256, toUtf8Bytes } from 'ethers';
@@ -66,7 +67,7 @@ export function buildDemoInputs(demo: DemoDefinition, options: DemoOptions, scop
     // deposit flow builds its action-bound request in lib/useGiwaVault.ts, and
     // the Ssiat claim builds its Claim(recipient) request in lib/useSsiatDrop.ts,
     // not here.
-    case 'kyc': case 'giwa': case 'ssiat': return { scope, oprfDomain: DEMO_OPRF_DOMAIN };
+    case 'kyc': case 'giwa': case 'ssiat': case 'binance': return { scope, oprfDomain: DEMO_OPRF_DOMAIN };
     default: {
       const unknown: never = demo.id;
       throw new Error(`No inputs are defined for demo '${unknown}'.`);
@@ -82,6 +83,7 @@ const PUBLIC_COUNTS: Record<DemoCircuit, number> = {
   [CIRCUIT_IDS.COINBASE_ATTESTATION]: COINBASE_ATTESTATION_PUBLIC_INPUT_COUNT,
   [CIRCUIT_IDS.COINBASE_COUNTRY_ATTESTATION]: COINBASE_COUNTRY_PUBLIC_INPUT_COUNT, [CIRCUIT_IDS.OIDC_DOMAIN_ATTESTATION]: OIDC_PUBLIC_INPUT_COUNT,
   [CIRCUIT_IDS.HUMAN_PASSPORT_SCORE]: HUMAN_PASSPORT_SCORE_PUBLIC_INPUT_COUNT,
+  [CIRCUIT_IDS.BINANCE_ATTESTATION]: BINANCE_ATTESTATION_PUBLIC_INPUT_COUNT,
 };
 
 /**
@@ -93,6 +95,7 @@ const ISSUER_ROOTS: Partial<Record<DemoCircuit, { start: number; root: string; n
   [CIRCUIT_IDS.COINBASE_ATTESTATION]: { start: KYC.MERKLE_ROOT_START, root: COINBASE_SIGNER_SET.root, name: 'attester' },
   [CIRCUIT_IDS.COINBASE_COUNTRY_ATTESTATION]: { start: COUNTRY.MERKLE_ROOT_START, root: COINBASE_SIGNER_SET.root, name: 'attester' },
   [CIRCUIT_IDS.HUMAN_PASSPORT_SCORE]: { start: PASSPORT.MERKLE_ROOT_START, root: HUMAN_PASSPORT_ISSUER_ROOT, name: 'issuer' },
+  [CIRCUIT_IDS.BINANCE_ATTESTATION]: { start: BINANCE.MERKLE_ROOT_START, root: BINANCE_SIGNER_SET.root, name: 'issuer' },
 };
 
 /**
@@ -224,6 +227,7 @@ const CHAINS: Readonly<Record<number, { name: string; explorer: string }>> = Obj
   8453: { name: 'Base', explorer: 'https://basescan.org' },
   84532: { name: 'Base Sepolia', explorer: 'https://sepolia.basescan.org' },
   91342: { name: 'GIWA Sepolia', explorer: 'https://sepolia-explorer.giwa.io' },
+  97: { name: 'BSC testnet', explorer: 'https://testnet.bscscan.com' },
 });
 
 /** The chain's name. No proof yet is its own answer; an unlisted chain is not. */

@@ -8,11 +8,12 @@ import { DEMO_CIRCUITS, DEMOS, SDK_CIRCUITS_WITHOUT_A_DEMO, demoById, type DemoI
 import { buildDemoInputs, DEFAULT_OPTIONS, parseMinScore, prepareDemoProof, verificationConditions, type DemoOptions } from '../lib/demo-policy';
 import { variantVerifierAddress, verifierAddress } from '../lib/verifier-deployments';
 import { DEMO_DOMAIN, DEMO_DOMAIN_FIELD, depositAction, giwaResult, stagingOprfKeyHash } from './fixtures/giwa';
-import { cardResult, field, LAYOUT, proofHex, type CardDemo } from './fixtures/card-proofs';
+import { BINANCE_ATTESTATION_PUBLIC_INPUT_LAYOUT as BINANCE } from '@zkproofport-app/core';
+import { CARD_CHAIN, cardResult, field, LAYOUT, proofHex, type CardDemo } from './fixtures/card-proofs';
 
 const requestId = 'request-for-this-tab';
 const scope = 'unique-example-session';
-const ids: CardDemo[] = ['kyc', 'country', 'email', 'passport'];
+const ids: CardDemo[] = ['kyc', 'country', 'email', 'passport', 'binance'];
 
 function fixture(id: CardDemo, options: DemoOptions = DEFAULT_OPTIONS) {
   const demo = demoById(id)!;
@@ -92,7 +93,7 @@ describe('requested inputs', () => {
 describe.each(ids)('%s response policy', id => {
   it('prepares a matching proof for cryptographic verification', () => {
     const { response, context } = fixture(id);
-    expect(prepareDemoProof(response, context)).toMatchObject({ requestId, circuit: context.demo.circuit, chainId: 84532 });
+    expect(prepareDemoProof(response, context)).toMatchObject({ requestId, circuit: context.demo.circuit, chainId: CARD_CHAIN[context.demo.id as CardDemo] });
   });
   it('rejects a proof from another tab or request', () => {
     const { response, context } = fixture(id);
@@ -116,9 +117,9 @@ describe.each(ids)('%s response policy', id => {
   });
 });
 
-describe.each(['kyc', 'country', 'passport'] as CardDemo[])('%s OPRF nullifier policy', id => {
+describe.each(['kyc', 'country', 'passport', 'binance'] as CardDemo[])('%s OPRF nullifier policy', id => {
   const oprf = () => { const layout = LAYOUT[id]; if (layout.kind !== 'oprf') throw new Error(`${id} has no OPRF layout`); return layout.oprf; };
-  it('accepts its circuit\'s staging key hash and the demo domain on Base Sepolia', () => {
+  it('accepts its circuit\'s staging key hash and the demo domain on its testnet', () => {
     const { response, context } = fixture(id);
     expect(response.publicInputs![oprf().keyHash]).toBe(stagingOprfKeyHash(demoById(id)!.circuit));
     expect(response.publicInputs![oprf().domain]).toBe(DEMO_DOMAIN_FIELD);
@@ -144,7 +145,7 @@ describe.each(['kyc', 'country', 'passport'] as CardDemo[])('%s OPRF nullifier p
 });
 
 describe('predicate substitution', () => {
-  it.each([['kyc', KYC.MERKLE_ROOT_START, 'attester'], ['country', COUNTRY.MERKLE_ROOT_START, 'attester'], ['passport', PASSPORT.MERKLE_ROOT_START, 'issuer']] as [CardDemo, number, string][])('rejects a different signer root for %s', (id, at, name) => {
+  it.each([['kyc', KYC.MERKLE_ROOT_START, 'attester'], ['country', COUNTRY.MERKLE_ROOT_START, 'attester'], ['passport', PASSPORT.MERKLE_ROOT_START, 'issuer'], ['binance', BINANCE.MERKLE_ROOT_START, 'issuer']] as [CardDemo, number, string][])('rejects a different signer root for %s', (id, at, name) => {
     const { response, context } = fixture(id); response.publicInputs![at] = field(0);
     expect(() => prepareDemoProof(response, context)).toThrow(name);
   });

@@ -8,6 +8,7 @@ import { CIRCUIT_IDS, type CircuitId } from '@zkproofport-app/sdk';
 export const DEMO_CIRCUITS = [
   CIRCUIT_IDS.GIWA_ATTESTATION, CIRCUIT_IDS.DOJANG_PLAYGROUND, CIRCUIT_IDS.COINBASE_ATTESTATION, CIRCUIT_IDS.COINBASE_COUNTRY_ATTESTATION,
   CIRCUIT_IDS.OIDC_DOMAIN_ATTESTATION, CIRCUIT_IDS.HUMAN_PASSPORT_SCORE,
+  CIRCUIT_IDS.BINANCE_ATTESTATION,
 ] as const;
 export type DemoCircuit = (typeof DEMO_CIRCUITS)[number];
 
@@ -20,7 +21,7 @@ export type DemoCircuit = (typeof DEMO_CIRCUITS)[number];
  */
 export const SDK_CIRCUITS_WITHOUT_A_DEMO: readonly CircuitId[] = [];
 
-export type DemoId = 'giwa' | 'ssiat' | 'kyc' | 'country' | 'email' | 'passport';
+export type DemoId = 'giwa' | 'ssiat' | 'kyc' | 'country' | 'email' | 'passport' | 'binance';
 export type DemoDefinition = {
   id: DemoId; circuit: DemoCircuit; tab: string; brand: string; category: string;
   headline: string; description: string; image: number; imageAlt: string;
@@ -185,6 +186,29 @@ export const DEMOS: readonly DemoDefinition[] = [
   ],
   "note": "Fictional community board. Replies stay on this page and are not published. The threshold is a demo setting; the proof shows the score met it, not the score itself.",
   "experimental": false
+},
+{
+  circuit: CIRCUIT_IDS.BINANCE_ATTESTATION,
+  "id": "binance",
+  "tab": "Moa",
+  "brand": "Moa",
+  "category": "Token sale for verified people",
+  "headline": "Verified buyers. Private wallets.",
+  "description": "Moa, a fictional token sale open to people who completed Binance KYC. Prove it without showing which wallet holds your token.",
+  "image": 5,
+  "imageAlt": "",
+  "actionTitle": "Join the sale",
+  "actionDescription": "Prove your wallet holds a Binance Account Bound Token (BABT).",
+  "credential": "Binance KYC completed (BABT)",
+  "hides": "The wallet that holds your BABT",
+  "outcomeTitle": "You can place an order.",
+  "outcomeDescription": "Your proof shows a wallet you control holds a BABT issued by Binance. The wallet address stays private.",
+  "outcomeItems": [
+    { "title": "Verified condition", "description": "Holds one BABT issued by Binance, confirmed when the proof was made" },
+    { "title": "Private information", "description": "The address of the wallet that holds the BABT is not included in the proof." }
+  ],
+  "note": "Fictional brand, not affiliated with Binance. The proof is checked on BSC testnet. Orders stay on this page: no token is sold and no payment is taken.",
+  "experimental": true
 }
 ];
 

@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUpRight, Check, Fingerprint, GlobeHemisphereWest, IdentificationCard, LockKey, ChatCircle, Prohibit, Coins, UsersThree } from '@phosphor-icons/react';
 import type { DemoDefinition } from '@/lib/demo-catalog';
 import type { DemoOptions } from '@/lib/demo-policy';
+import MoaOrder from './MoaOrder';
 import MadangBenefits from './MadangBenefits';
 import AccessLock from './AccessLock';
 import type { DemoPhase } from '@/lib/useCredentialDemo';
@@ -15,8 +16,6 @@ export default function DemoExperience({ demo, options, panel, verified, phase =
   const [topic, setTopic] = useState('Engineering');
   const [draft, setDraft] = useState('');
   const [replies, setReplies] = useState<string[]>([]);
-  const [amount, setAmount] = useState('');
-  const [ordered, setOrdered] = useState('');
   const header = <header className="experience-masthead"><div className="experience-wordmark">{demo.brand}{demo.id === 'email' && <span className="blind-period">.</span>}</div><span>{demo.category}</span><span className="experience-demo-label">{demo.experimental ? 'Experimental demo' : 'Example dApp'}</span></header>;
 
   if (demo.id === 'giwa') return <MadangBenefits panel={panel} verified={verified} />;
@@ -57,11 +56,9 @@ export default function DemoExperience({ demo, options, panel, verified, phase =
   </>;
 
   if (demo.id === 'binance') {
-    const typed = amount.trim();
-    const orderable = /^[1-9]\d{0,2}$/.test(typed) || typed === '1000';
     return <>
       {header}
-      <div className="country-layout moa-layout"><section className="country-statement"><Coins size={56} weight="light" /><h1>Verified buyers.<br /><span>Private wallets.</span></h1><p>Moa sells to people who completed Binance KYC.<br />Which wallet holds your token stays private.</p><div className="country-rule"><span>The condition you prove</span><strong>My wallet holds a BABT issued by Binance.</strong></div><div className="moa-order" role="group" aria-label="Example order"><span>Example sale</span><strong>MOA community round</strong><dl><div><dt>Price</dt><dd>1 test USD</dd></div><div><dt>Order size</dt><dd>1 to 1,000 MOA</dd></div></dl><label htmlFor="moa-amount">Amount of MOA</label><input id="moa-amount" inputMode="numeric" autoComplete="off" value={amount} disabled={!verified} placeholder={verified ? '100' : 'Locked until your proof passes'} aria-describedby="moa-order-status" onChange={event => setAmount(event.target.value)} /><button type="button" disabled={!verified || !orderable} onClick={() => { if (verified && orderable) { setOrdered(typed); setAmount(''); } }}>Place example order</button><p id="moa-order-status" role="status">{!verified ? 'Orders open after your proof passes.' : typed && !orderable ? 'Enter a whole number from 1 to 1,000.' : ordered ? `Example order for ${Number(ordered).toLocaleString('en-US')} MOA placed on this page. No payment was taken.` : 'Verified. You can place an example order.'}</p></div></section><div className="country-review"><div className="country-review-title"><span>Buyer check</span><span>{verified ? 'Passed' : 'Proof required'}</span></div>{panel}<div className="country-answer"><span>Moa receives</span><strong>{verified ? 'Verified by Binance.' : 'A yes-or-no answer.'}</strong><p>No wallet address. No name. No Binance account.</p></div></div></div>
+      <div className="country-layout moa-layout"><section className="country-statement"><Coins size={56} weight="light" /><h1>Verified buyers.<br /><span>Private wallets.</span></h1><p>Moa sells to people who completed Binance KYC.<br />Which wallet holds your token stays private.</p><div className="country-rule"><span>The condition you prove</span><strong>My wallet holds a BABT issued by Binance.</strong></div><MoaOrder verified={verified} /></section><div className="country-review"><div className="country-review-title"><span>Buyer check</span><span>{verified ? 'Passed' : 'Proof required'}</span></div>{panel}<div className="country-answer"><span>Moa receives</span><strong>{verified ? 'Verified by Binance.' : 'A yes-or-no answer.'}</strong><p>No wallet address. No name. No Binance account.</p></div></div></div>
     </>;
   }
 

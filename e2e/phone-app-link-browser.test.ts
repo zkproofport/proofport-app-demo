@@ -25,6 +25,9 @@ it.each([
   ['binance', 'iPhone 15', 'binance_attestation'],
   ['binance', 'Pixel 7', 'binance_attestation'],
   ['passport', 'iPhone 15', 'human_passport_score'],
+  ['kyc', 'iPhone 15', 'coinbase_attestation'],
+  ['country', 'iPhone 15', 'coinbase_country_attestation'],
+  ['email', 'iPhone 15', 'oidc_domain_attestation'],
 ])('%s on %s: one button, then the app', async (tab, device, circuit) => {
   const context = await browser.newContext({ ...devices[device] });
   try {

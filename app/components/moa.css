@@ -41,3 +41,5 @@
 @media(max-width:600px) { .moa-sale,.moa-buy { padding:18px 16px; } .moa-steps li { grid-template-columns:28px minmax(0,1fr); gap:10px; } .moa-step-number { width:28px; height:28px; } }
 .moa-switch { text-align:center; padding:0 20px 32px; }
 .moa-switch a { display:inline-flex; align-items:center; gap:4px; min-height:44px; color:var(--ink); font-size:16px; text-decoration:underline; }
+.moa-order-actions { display:flex; flex-wrap:wrap; gap:10px; }
+.moa-order .moa-top-up { background:transparent; color:var(--ink); }

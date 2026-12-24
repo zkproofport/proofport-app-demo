@@ -90,7 +90,27 @@ describe('Moa: a sale for wallets that hold a BABT', () => {
       expect(button('Place example order').disabled, good).toBe(false);
     }
     await act(async () => { button('Place example order').click(); });
-    expect(host.textContent).toContain('Example order for 1,000 MOA placed on this page. No payment was taken.');
+    expect(host.textContent).toContain('0 test USD');
+    expect(host.textContent).toContain('Your example MOA1,000 MOA');
+  });
+
+  it('can order at once after the proof, and top up when the balance runs short', async () => {
+    const press = (name: string) => act(async () => { button(name).click(); });
+    expect(button('Get 1,000 test USD').disabled).toBe(true);
+    await submit(); await press('Verify proof');
+    expect(amount().value).toBe('100');
+    expect(button('Place example order').disabled).toBe(false);
+    await press('Place example order');
+    expect(host.textContent).toContain('Example order for 100 MOA placed on this page. No payment was taken.');
+    expect(host.textContent).toContain('Your example balance900 test USD');
+    await type('901');
+    expect(host.textContent).toContain('You need 1 more test USD.');
+    expect(button('Place example order').disabled).toBe(true);
+    await press('Get 1,000 test USD');
+    expect(host.textContent).toContain('Your example balance1,900 test USD');
+    await press('Place example order');
+    expect(host.textContent).toContain('Your example balance999 test USD');
+    expect(host.textContent).toContain('Your example MOA1,001 MOA');
   });
 
   it('a verification the SDK refuses keeps orders locked', async () => {

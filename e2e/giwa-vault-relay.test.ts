@@ -102,7 +102,9 @@ describe('the deployed GIWA vault agrees with the SDK deposit action', () => {
     ], provider);
     try {
       expect(Number(await provider.send('eth_chainId', []))).toBe(91342);
-      const blockTag = await provider.getBlockNumber();
+      // A few blocks behind the head: the RPC is several nodes, and one that has
+      // not seen the newest block answers "block not found" (2026-12-24).
+      const blockTag = await provider.getBlockNumber() - 5;
       const amount = BigInt(1000000);
       const [code, nonce, scope, domainHash, actionHash, asset, standard, android, androidFactory, inputCount, oprfDomain, oprfKeyHash] = await Promise.all([
         provider.getCode(VAULT_ADDRESS, blockTag),

@@ -6,6 +6,7 @@ import { useSsiatDrop } from '@/lib/useSsiatDrop';
 import { displaySeed, PLAYGROUND_FAUCET, SSIAT_VERIFIER } from '@/lib/ssiat-drop';
 import { EXPLORER } from '@/lib/giwa-vault';
 import { isMobileDevice } from '@/lib/device';
+import { hasBrowserWallet } from '@/lib/wallet-connection';
 import AppDownloads from './AppDownloads';
 import SsiatLogo, { SsiatMark } from './SsiatLogo';
 import './ssiat.css';
@@ -24,7 +25,8 @@ const WAITING_HEADINGS: Partial<Record<string, string>> = {
 export default function SsiatDemo() {
   const flow = useSsiatDrop();
   const [mobile, setMobile] = useState(false);
-  useEffect(() => setMobile(isMobileDevice()), []);
+  const [browserWallet, setBrowserWallet] = useState(false);
+  useEffect(() => { setMobile(isMobileDevice()); setBrowserWallet(hasBrowserWallet()); }, []);
   const { info, phase, proof, busy } = flow;
   const deployed = !flow.configError;
   const waiting = phase === 'requesting' || phase === 'waiting' || phase === 'verifying';
@@ -63,7 +65,7 @@ export default function SsiatDemo() {
             <h2 id="sd-proves-title"><ShieldCheck size={20} />What the proof shows</h2>
             <ul className="sd-proves-yes">
               <li>The wallet on your phone signed a <code>payAndIssueEAS()</code> call to the GIWA Playground faucet.</li>
-              <li>The same wallet signed this drop&rsquo;s claim for the recipient you connected, so a copied proof cannot be redirected.</li>
+              <li>The same wallet signed this drop&rsquo;s claim for the recipient on this page, so a copied proof cannot be redirected.</li>
               <li>One claim per faucet wallet. The drop records a nullifier, never the faucet wallet&rsquo;s address.</li>
             </ul>
             <h3>What it does not show</h3>
@@ -77,7 +79,7 @@ export default function SsiatDemo() {
         <section className="sd-action-card" aria-label="Claim seeds">
           <div className="sd-action-body">
             <ol className="sd-steps">
-              <li data-done={!!flow.account}><span>1</span>Connect the wallet that receives the seeds</li>
+              <li data-done={!!flow.account}><span>1</span>{flow.testWallet ? 'A test wallet on this page receives the seeds' : 'Connect the wallet that receives the seeds'}</li>
               <li data-done={!!proof || phase === 'claimed'}><span>2</span>Prove faucet participation with ZKProofport</li>
               <li data-done={phase === 'claimed'}><span>3</span>Claim {displaySeed(info?.claimAmount ?? null)} SEED</li>
             </ol>
@@ -87,7 +89,7 @@ export default function SsiatDemo() {
             <div aria-live="polite" aria-atomic="true">
               {waiting && <div className="sd-proof-request"><div className="sd-request-heading"><span className="sd-spinner" /><strong>{waitingHeading}</strong></div>{phase === 'waiting' && <>{!mobile && <img src={flow.qr} width={360} height={360} alt="Scan with ZKProofport to prove faucet participation for this claim" />}<p>{mobile ? 'Open ZKProofport and sign with the wallet you used on the Playground faucet.' : 'Scan with ZKProofport, using the wallet you used on the Playground faucet.'}</p><a className="sd-open-app" href={flow.deepLink}>Open ZKProofport <ArrowUpRight size={14} /></a><AppDownloads compact /></>}<button className="sd-text-button" onClick={flow.reset}>Cancel proof request</button></div>}
               {phase === 'ready' && proof && <div className="sd-result sd-ready"><ShieldCheck size={26} /><div><h3>Proof accepted by the drop</h3><p>Checked with <code>verifyClaim</code> on GIWA Sepolia. Send the claim from {short(proof.recipient)}.</p></div></div>}
-              {phase === 'claiming' && <p className="sd-pending"><span className="sd-spinner" />{flow.txHash ? 'Claim submitted. Waiting for confirmation.' : 'Confirm the claim in your wallet.'}</p>}
+              {phase === 'claiming' && <p className="sd-pending"><span className="sd-spinner" />{flow.txHash ? 'Claim submitted. Waiting for confirmation.' : flow.testWallet ? 'Preparing the claim.' : 'Confirm the claim in your wallet.'}</p>}
               {phase === 'claimed' && flow.receipt && <div className="sd-result sd-success"><CheckCircle size={28} weight="fill" /><div><h3>Seeds claimed</h3><p>{displaySeed(flow.receipt.amount)} SEED sent to {short(flow.receipt.recipient)}.</p><a href={`${EXPLORER}/tx/${flow.receipt.hash}`} target="_blank" rel="noreferrer">View transaction <ArrowUpRight size={14} /></a></div></div>}
               {phase === 'already-claimed' && <div className="sd-result sd-neutral"><LockKey size={24} /><div><h3>Already claimed</h3><p>This faucet wallet has already claimed its seeds. Each faucet wallet can claim once, whichever recipient it signed for.</p><small>No transaction sent.</small></div></div>}
               {phase === 'exhausted' && <div className="sd-result sd-neutral"><Plant size={24} /><div><h3>The drop is empty</h3><p>Every seed has been claimed.</p><small>No transaction sent.</small></div></div>}
@@ -103,6 +105,8 @@ export default function SsiatDemo() {
                 : phase === 'claimed' || phase === 'already-claimed' || phase === 'exhausted' ? <button className="sd-secondary" onClick={flow.reset}>Start over<ArrowRight size={19} /></button>
                 : <button className="sd-primary" onClick={() => void flow.requestProof()} disabled={busy || flow.connecting}><ShieldCheck size={19} />{phase === 'ended' || phase === 'blocked' ? 'Try again' : 'Prove faucet participation'}<ArrowRight size={18} /></button>}
             </div>}
+            {!flow.account && browserWallet && deployed && <button className="sd-text-button" onClick={flow.connectTestWallet} disabled={flow.connecting || busy}>Continue with a test wallet</button>}
+            {flow.testWallet && flow.account && <p className="sd-action-note">This page made a test wallet for you. Its network fees are covered.</p>}
             <p className="sd-action-note"><LockKey size={13} />The faucet wallet&rsquo;s address is not sent to the drop.</p>
           </div>
           <div className="sd-card-footer"><img src={ZKPROOFPORT_SYMBOL} width={21} height={21} alt="" /><span>Proofs by <strong>ZKProofport</strong></span></div>

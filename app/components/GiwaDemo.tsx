@@ -10,6 +10,7 @@ import { displayKRW, EXPLORER, TOKEN_ADDRESS, VAULT_ADDRESS } from '@/lib/giwa-v
 import { GIWA_VERIFIER } from '@/lib/giwa-membership';
 import { isMobileDevice } from '@/lib/device';
 import GotganLogo, { GotganMark } from './GotganLogo';
+import { hasBrowserWallet } from '@/lib/wallet-connection';
 import './giwa.css';
 import { ZKPROOFPORT_SYMBOL } from '@/lib/brand';
 
@@ -19,14 +20,15 @@ const addressLink = (address: string) => `${EXPLORER}/address/${address}`;
 export default function GiwaDemo() {
   const flow = useGiwaVault();
   const [mobile, setMobile] = useState(false);
-  useEffect(() => setMobile(isMobileDevice()), []);
+  const [browserWallet, setBrowserWallet] = useState(false);
+  useEffect(() => { setMobile(isMobileDevice()); setBrowserWallet(hasBrowserWallet()); }, []);
   const { balances, phase, proof, busy } = flow;
   const waiting = ['requesting', 'waiting', 'verifying'].includes(phase);
-  const writing = ['approving', 'depositing', 'withdrawing'].includes(phase);
+  const writing = ['minting', 'approving', 'depositing', 'withdrawing'].includes(phase);
   const available = flow.mode === 'deposit' ? balances?.wallet : balances?.deposited;
   const completed = phase === 'success';
-  const actionLabel = phase === 'checking' ? 'Checking eligibility…' : phase === 'approving' ? 'Approving dKRW…' : phase === 'depositing' ? 'Confirming deposit…' : phase === 'withdrawing' ? 'Confirming withdrawal…'
-    : flow.mode === 'withdraw' ? 'Withdraw dKRW' : flow.approvalNeeded ? 'Approve dKRW' : 'Deposit dKRW';
+  const actionLabel = phase === 'checking' ? 'Checking eligibility…' : phase === 'minting' ? 'Getting test dKRW…' : phase === 'approving' ? 'Approving dKRW…' : phase === 'depositing' ? 'Confirming deposit…' : phase === 'withdrawing' ? 'Confirming withdrawal…'
+    : flow.mode === 'withdraw' ? 'Withdraw dKRW' : proof && flow.short ? 'Get test dKRW' : flow.approvalNeeded ? 'Approve dKRW' : 'Deposit dKRW';
 
   return <main className="giwa-vault" id="content-giwa" tabIndex={-1}>
     <div className="gv-container">
@@ -68,7 +70,7 @@ export default function GiwaDemo() {
               {phase === 'blocked' && !flow.error && <div className="gv-result gv-blocked"><span className="gv-result-icon"><LockKey size={22} /></span><div><h3>Deposit blocked</h3><p>An eligibility proof is required.</p><small>No transaction sent.</small></div></div>}
               {completed && flow.receipt && <div className="gv-result gv-success"><CheckCircle size={29} weight="fill" /><div><h3>{flow.receipt.action === 'deposit' ? 'Deposit confirmed' : 'Withdrawal confirmed'}</h3><p>{displayKRW(flow.receipt.amount)} dKRW {flow.receipt.action === 'deposit' ? 'deposited into the vault.' : 'returned to your operational wallet.'}</p><a href={`${EXPLORER}/tx/${flow.receipt.hash}`} target="_blank" rel="noreferrer">View transaction <ArrowUpRight size={14} /></a></div></div>}
               {waiting && <div className="gv-proof-request"><div className="gv-request-heading"><span className="gv-spinner" /><strong>{phase === 'requesting' ? 'Preparing proof request' : phase === 'verifying' ? 'Verifying proof on GIWA' : 'Continue on your phone'}</strong></div>{phase === 'waiting' && <>{!mobile && <img src={flow.qr} width={360} height={360} alt="Scan with ZKProofport to prove eligibility for this deposit" />}<p>{mobile ? 'Open ZKProofport and sign this action with your KYC-linked account.' : 'Scan with ZKProofport using your KYC-linked account.'}</p><a className="gv-open-app" href={flow.deepLink}>Open ZKProofport <ArrowUpRight size={14} /></a><AppDownloads compact /></>}<button className="gv-text-button" onClick={flow.reset}>Cancel proof request</button></div>}
-              {writing && <p className="gv-pending"><span className="gv-spinner" />{flow.txHash ? 'Transaction submitted. Waiting for confirmation.' : 'Confirm the transaction in your wallet.'}</p>}
+              {writing && <p className="gv-pending"><span className="gv-spinner" />{flow.txHash ? 'Transaction submitted. Waiting for confirmation.' : flow.testWallet ? 'Preparing the transaction.' : 'Confirm the transaction in your wallet.'}</p>}
             </div>
             {flow.error && <div className="gv-error" role="alert"><WarningCircle size={19} /><p>{flow.error}</p></div>}
             {flow.txHash && !completed && <a className="gv-tx-link" href={`${EXPLORER}/tx/${flow.txHash}`} target="_blank" rel="noreferrer">Track transaction <ArrowUpRight size={14} /></a>}
@@ -78,9 +80,12 @@ export default function GiwaDemo() {
                 : <>
                   {flow.account && flow.mode === 'deposit' && !proof && <button className="gv-primary" disabled={busy || flow.connecting || flow.units === null} onClick={() => void flow.requestProof()}><ShieldCheck size={19} />Generate eligibility proof<ArrowRight size={18} /></button>}
                   {!flow.account ? <button className="gv-primary" onClick={() => void flow.connect()} disabled={flow.connecting || busy}><Wallet size={18} />{flow.connecting ? 'Connecting…' : 'Connect operational wallet'}<ArrowRight size={19} /></button>
-                    : <button className={!proof && flow.mode === 'deposit' ? 'gv-secondary' : 'gv-primary'} disabled={busy || flow.units === null} onClick={() => void flow.act(flow.mode === 'withdraw' ? 'withdraw' : flow.approvalNeeded ? 'approve' : 'deposit')}>{busy ? <span className="gv-spinner" /> : flow.mode === 'deposit' ? <ArrowDownLeft size={19} /> : <ArrowUpRight size={19} />}{actionLabel}{!busy && <ArrowRight size={19} />}</button>}
+                    : <button className={!proof && flow.mode === 'deposit' ? 'gv-secondary' : 'gv-primary'} disabled={busy || flow.units === null} onClick={() => void flow.act(flow.mode === 'withdraw' ? 'withdraw' : proof && flow.short ? 'mint' : flow.approvalNeeded ? 'approve' : 'deposit')}>{busy ? <span className="gv-spinner" /> : flow.mode === 'deposit' ? <ArrowDownLeft size={19} /> : <ArrowUpRight size={19} />}{actionLabel}{!busy && <ArrowRight size={19} />}</button>}
                 </>}
             </div>}
+            {flow.account && !waiting && !completed && !proof && flow.short && <button className="gv-text-button" onClick={() => void flow.act('mint')} disabled={busy || flow.connecting}>Get test dKRW</button>}
+            {!flow.account && browserWallet && <button className="gv-text-button" onClick={flow.connectTestWallet} disabled={flow.connecting || busy}>Continue with a test wallet</button>}
+            {flow.testWallet && flow.account && <p className="gv-action-note">This page made a test wallet for you. Its network fees are covered.</p>}
             {!flow.account && <p className="gv-action-note">{flow.mode === 'deposit' ? 'Connect the wallet you want to deposit from. Prove eligibility with your KYC-linked wallet on your phone.' : 'Connect the operational wallet to withdraw your deposits.'}</p>}
             <p className="gv-action-note"><LockKey size={13} />{flow.mode === 'deposit' ? 'Your KYC account is not sent to the vault.' : 'Withdrawals do not require a new KYC proof.'}</p>
           </div>

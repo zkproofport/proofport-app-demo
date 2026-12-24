@@ -8,13 +8,15 @@ import { GIWA_CHAIN_ID, prepareGiwaMembershipProof } from './giwa-membership';
 import { DEMO_OPRF_DOMAIN, oprfEnvironmentForChain } from './oprf';
 import { signerVariantArgument } from './verifier-deployments';
 import { createSDK } from './sdk';
-import { activeWallet, openWallet, watchWallet } from './wallet-connection';
+import { activeWallet, openPageWallet, openWallet, startsOnPageWallet, watchWallet } from './wallet-connection';
 import { DEMO_PROOF_WAIT_MS, describeFailure, isPendingRelayStatus, settleRelayResult } from './relay-outcome';
 import { EXPLORER, GIWA_RPC, GIWA_WALLET_PARAMS, TOKEN_ABI, TOKEN_ADDRESS, VAULT_ABI, VAULT_ADDRESS, VAULT_PROOF_ERRORS, buildGiwaDepositAction, guardGiwaWalletProvider, parseVaultAmount, vaultErrorMessage, vaultErrorName, waitForVaultReceipt } from './giwa-vault';
 
-type Phase = 'idle' | 'checking' | 'blocked' | 'requesting' | 'waiting' | 'verifying' | 'ready' | 'approving' | 'depositing' | 'withdrawing' | 'success';
+type Phase = 'idle' | 'checking' | 'blocked' | 'requesting' | 'waiting' | 'verifying' | 'ready' | 'minting' | 'approving' | 'depositing' | 'withdrawing' | 'success';
 type BoundProof = { proof: string; publicInputs: string[]; scope: string; amount: bigint; account: string; signerVariant: SignerVariant };
 type Balances = { wallet: bigint | null; deposited: bigint | null; total: bigint; allowance: bigint | null };
+/** What one press of Get test dKRW adds, unless the deposit needs more. */
+const TEST_KRW_AMOUNT = parseVaultAmount('100000');
 const timeout = async <T,>(promise: Promise<T>, ms = 30000): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try { return await Promise.race([promise, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The request timed out. Please try again.')), ms); })]); }
@@ -35,6 +37,13 @@ export function useGiwaVault() {
   const [txHash, setTxHash] = useState('');
   const [receipt, setReceipt] = useState<{ hash: string; amount: bigint; action: string } | null>(null);
   const [connecting, setConnecting] = useState(false);
+  /** The account is the page's own test wallet, which signs without asking. */
+  const [testWallet, setTestWallet] = useState(false);
+  const pageWallet = useRef<ReturnType<typeof openPageWallet> | null>(null);
+  function startTestWallet() {
+    pageWallet.current = openPageWallet(GIWA_WALLET_PARAMS);
+    setAccount(pageWallet.current.account); setTestWallet(true);
+  }
   const sdk = useRef<ProofportSDK | null>(null);
   const rpc = useRef<JsonRpcProvider | null>(null);
   const version = useRef(0);
@@ -75,13 +84,23 @@ export function useGiwaVault() {
   }, [refresh]);
   useEffect(() => {
     const changed = () => {
+      // The browser's wallet says nothing about a demo that runs on the page's own.
+      if (pageWallet.current) return;
       // Both the proof and transaction belong to the connected account.
       walletVersion.current++; reset(); setAccount(''); setBalances(null);
       setError('Wallet or network changed. Reconnect your wallet and generate a new proof.');
     };
     const unwatch = watchWallet(changed);
+    if (startsOnPageWallet()) { startTestWallet(); }
     return () => { unwatch(); version.current++; sdk.current?.disconnect(); rpc.current?.destroy(); rpc.current = null; };
   }, []);
+
+  /** Continue without a wallet: the page's own test wallet deposits. */
+  function connectTestWallet() {
+    if (walletBusy.current || locked.current) return;
+    walletVersion.current++; reset(); setBalances(null);
+    startTestWallet();
+  }
 
   async function connect() {
     if (walletBusy.current || locked.current) return;
@@ -91,13 +110,13 @@ export function useGiwaVault() {
       const connectedVersion = walletVersion.current;
       const latest = await provider.request({ method: 'eth_accounts' }) as string[];
       if (!latest[0] || !isAddress(latest[0]) || Number(await provider.request({ method: 'eth_chainId' })) !== GIWA_CHAIN_ID || connectedVersion !== walletVersion.current) throw new Error('Reconnect your wallet on GIWA Sepolia.');
-      reset(); setAccount(latest[0]);
+      reset(); setTestWallet(false); pageWallet.current = null; setAccount(latest[0]);
     } catch (cause) { setError(vaultErrorMessage(cause)); }
     finally { walletBusy.current = false; setConnecting(false); }
   }
 
   async function signer(isCurrent: () => boolean) {
-    const provider = activeWallet();
+    const provider = pageWallet.current ?? activeWallet();
     if (!provider || !account) throw new Error('Connect the operational wallet first.');
     const accounts = await provider.request({ method: 'eth_accounts' }) as string[];
     if (accounts[0]?.toLowerCase() !== account.toLowerCase() || Number(await provider.request({ method: 'eth_chainId' })) !== GIWA_CHAIN_ID) throw new Error('Reconnect the operational wallet on GIWA Sepolia.');
@@ -169,7 +188,7 @@ export function useGiwaVault() {
     finally { client?.disconnect(); if (current === version.current) locked.current = false; }
   }
 
-  async function act(action: 'deposit' | 'approve' | 'withdraw') {
+  async function act(action: 'mint' | 'deposit' | 'approve' | 'withdraw') {
     if (locked.current || !account) return;
     locked.current = true; const current = ++version.current;
     const connectedVersion = walletVersion.current;
@@ -189,6 +208,17 @@ export function useGiwaVault() {
       const connectedSigner = await signer(isCurrent);
       if (!isCurrent()) return;
       const token = new Contract(TOKEN_ADDRESS, TOKEN_ABI, connectedSigner);
+      if (action === 'mint') {
+        // Anyone may mint dKRW: it is a test token with no value.
+        setPhase('minting');
+        const tx = await token.mint(account, units > TEST_KRW_AMOUNT ? units : TEST_KRW_AMOUNT, { chainId: GIWA_CHAIN_ID });
+        if (isCurrent()) setTxHash(tx.hash);
+        await waitForVaultReceipt(tx, hash => { if (isCurrent()) setTxHash(hash); });
+        if (!isCurrent()) return;
+        setTxHash(''); setPhase(proof ? 'ready' : 'idle');
+        await refresh();
+        return;
+      }
       if (action !== 'withdraw') {
         const scope = await timeout(contract.depositScope(account, units));
         if (!isCurrent()) return;
@@ -196,7 +226,7 @@ export function useGiwaVault() {
           setProof(null); throw new Error('The deposit changed. Generate a new eligibility proof.');
         }
         const available: bigint = await timeout(token.balanceOf(account));
-        if (available < units) throw new Error('Your operational wallet does not have enough dKRW.');
+        if (available < units) throw new Error('Your wallet does not have enough dKRW. Get test dKRW first.');
       } else if (await timeout(contract.balanceOf(account)) < units) throw new Error('The withdrawal exceeds your deposited balance.');
       if (!isCurrent()) return;
       if (action === 'deposit' && await timeout(token.allowance(account, VAULT_ADDRESS)) < units) throw new Error('Approve dKRW before depositing.');
@@ -228,11 +258,12 @@ export function useGiwaVault() {
     } finally { if (isCurrent()) { locked.current = false; } }
   }
 
-  const busy = ['checking', 'requesting', 'waiting', 'verifying', 'approving', 'depositing', 'withdrawing'].includes(phase);
+  const busy = ['checking', 'requesting', 'waiting', 'verifying', 'minting', 'approving', 'depositing', 'withdrawing'].includes(phase);
   let units: bigint | null = null;
   try { units = parseVaultAmount(amount); } catch { /* The form keeps editable partial input. */ }
   const approvalNeeded = !!proof && units !== null && (balances?.allowance == null || balances.allowance < units);
-  return { account, amount, mode, phase, balances, readError, error, qr, deepLink, proof, txHash, receipt, connecting, busy, units, approvalNeeded,
+  const short = mode === 'deposit' && units !== null && balances?.wallet != null && balances.wallet < units;
+  return { account, testWallet, short, connectTestWallet, amount, mode, phase, balances, readError, error, qr, deepLink, proof, txHash, receipt, connecting, busy, units, approvalNeeded,
     connect, refresh, requestProof, act, reset,
     changeAmount: (value: string) => { if (!locked.current) { reset(); setAmount(value); } },
     changeMode: (value: 'deposit' | 'withdraw') => { if (!locked.current) { reset(); setMode(value); } },

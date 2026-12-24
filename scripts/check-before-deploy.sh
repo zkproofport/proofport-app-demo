@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What a demo deploy must pass: types, unit tests, a production build, and every
-# demo that only asks for a proof opened in a phone browser, up to the link that
+# demo opened in a phone browser, up to the link that
 # opens the app. deploy.yml runs it before building the image.
 #
 #   scripts/check-before-deploy.sh https://stg-relay.zkproofport.app

@@ -16,7 +16,7 @@ import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { chromium, type Browser, type Page, type Route } from 'playwright-core';
+import { chromium, devices, type Browser, type BrowserContext, type Page, type Route } from 'playwright-core';
 import { Contract, ContractFactory, JsonRpcProvider, Wallet, id, toBeHex } from 'ethers';
 import { BSC_TESTNET_RPC, MOA_SALE_ABI, buildMoaBuyAction, expectedMoaScope } from '../lib/moa-sale';
 import { variantVerifierAddress } from '../lib/verifier-deployments';
@@ -69,6 +69,57 @@ async function answerAsThePhone(page: Page, asked: { inputs: any }[]) {
   });
 }
 
+async function useTheFork(context: BrowserContext) {
+  await context.route(`${BSC_TESTNET_RPC}/**`, async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const answer = await fetch(rpcUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: route.request().postData() });
+    return route.fulfill({ status: answer.status, headers: cors, contentType: 'application/json', body: await answer.text() });
+  });
+}
+
+/** Safari on a phone has no wallet: the page's own test wallet proves, tops up and buys. */
+it.each(['iPhone 15', 'Pixel 7'])('on %s, with no wallet: proves, is told it is short, tops up and buys', async device => {
+  const context = await browser.newContext({ ...devices[device] });
+  try {
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(String(error)));
+    const asked: { inputs: any }[] = [];
+    await answerAsThePhone(page, asked);
+    await useTheFork(context);
+    const funded: string[] = [];
+    await page.route('**/api/test-fee', async route => {
+      const { chainId, address } = route.request().postDataJSON();
+      expect(chainId).toBe(97);
+      funded.push(address);
+      // More than the real grant: a fork's gas price climbs with every transaction, the testnet's does not.
+      await provider.send('anvil_setBalance', [address, toBeHex(BigInt(10) ** BigInt(18))]);
+      return json(route, { funded: true });
+    });
+    const shot = (name: string) => page.screenshot({ path: path.join(shots, `${device.replace(/ /g, '-')}-${name}.png`), fullPage: true });
+    const button = (name: string) => page.locator('.moa-layout').getByRole('button', { name, exact: true });
+    const alertText = () => page.locator('.moa-error').textContent({ timeout: 100 }).catch(() => null);
+    const orAlert = async (cause: unknown): Promise<never> => { await shot('failed'); throw new Error(`${await alertText()} — ${cause}`); };
+
+    await page.goto(`${url}/?tab=binance`);
+    await button('Prove with ZKProofport').click();
+    await page.getByText('Proof accepted.').waitFor({ timeout: 60_000 }).catch(orAlert);
+    await shot('1-proved');
+    await button('Buy MOA').click();
+    await expect.poll(alertText).toMatch(/Get test USD first/);
+    await button('Get 1,000 test USD').click();
+    await page.getByText('1,000 test USD added.').waitFor({ timeout: 120_000 }).catch(orAlert);
+    await button('Buy MOA').click();
+    const bought = page.getByRole('heading', { name: 'Purchase confirmed' });
+    await expect.poll(async () => await bought.count() > 0 || await alertText() !== null, { timeout: 120_000 }).toBe(true).catch(orAlert);
+    if (!await bought.count()) await orAlert('no purchase');
+    await shot('2-bought');
+    expect(new Set(funded)).toEqual(new Set([asked[0].inputs.action.message.buyer]));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+}, 480_000);
+
 it('connects, gets test USD, proves, encrypts and buys', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 1100 } });
   const page = await context.newPage();
@@ -76,11 +127,7 @@ it('connects, gets test USD, proves, encrypts and buys', async () => {
   page.on('pageerror', error => errors.push(String(error)));
   const asked: { inputs: any }[] = [];
   await answerAsThePhone(page, asked);
-  await context.route(`${BSC_TESTNET_RPC}/**`, async route => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    const answer = await fetch(rpcUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: route.request().postData() });
-    return route.fulfill({ status: answer.status, headers: cors, contentType: 'application/json', body: await answer.text() });
-  });
+  await useTheFork(context);
   await injectWallet(page, buyer, provider);
   const shot = (name: string) => page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true });
   const button = (name: string) => page.locator('.moa-layout').getByRole('button', { name, exact: true });
@@ -108,7 +155,7 @@ it('connects, gets test USD, proves, encrypts and buys', async () => {
   await shot('3-confirmed');
 
   const purchases = await new Contract(sale, MOA_SALE_ABI, provider).queryFilter('Purchased', (await provider.getBlockNumber()) - 20);
-  expect(purchases).toHaveLength(1);
+  expect(purchases.filter(log => 'args' in log && log.args.buyer === buyer.address)).toHaveLength(1);
   // Reading cannot succeed on a fork; it must end in words, with the purchase still shown as confirmed.
   await expect.poll(alertText, { timeout: 180_000, interval: 2000 }).toMatch(/could not be decrypted|did not answer|try again|still processing/i);
   expect(await page.getByText('Press Show my amounts').count()).toBe(1);

@@ -129,6 +129,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => { root.unmount(); }); host.remove();
   delete (window as Window & { ethereum?: unknown }).ethereum;
+  window.history.replaceState(null, '', '/');
   vi.unstubAllGlobals(); vi.useRealTimers();
 });
 
@@ -146,12 +147,59 @@ describe('before a purchase', () => {
   });
   it('without a wallet in the browser, reaches for a wallet app and says beside the button why it did not connect', async () => {
     delete (window as Window & { ethereum?: unknown }).ethereum;
+    window.history.replaceState(null, '', '/?wallet=app');
     x.walletConnect.mockRejectedValue(new Error('Connection request reset. Please try again.'));
     await connect();
     expect(x.walletConnect).toHaveBeenCalledTimes(1);
     expect(alert()).toBe('Connection request reset. Please try again.');
     expect(button('Connect wallet').closest('li')!.contains(host.querySelector('[role="alert"]'))).toBe(true);
     expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  });
+  it('on the Moa tab, starts at the proof with no wallet step, even beside a browser wallet', async () => {
+    localStorage.clear();
+    await act(async () => { root.render(<MoaDemo key="tab" testWallet />); });
+    expect([...host.querySelectorAll('.moa-steps h3')].map(h => h.textContent?.replace(' (done)', ''))).toEqual(['Prove you completed Binance KYC', 'Get test USD', 'Buy MOA']);
+    expect(button('Connect wallet')).toBeUndefined();
+    expect(wallet.request).not.toHaveBeenCalled();
+    x.poll.mockImplementation(() => new Promise(() => {}));
+    const payer = JSON.parse(JSON.stringify(localStorage)) as Record<string, string>;
+    expect(Object.values(payer)[0]).toMatch(/^0x[0-9a-f]{64}$/);
+    const { Wallet } = await import('ethers');
+    const buyer = new Wallet(Object.values(payer)[0]).address;
+    const action = buyAction(buyer);
+    x.reads[`${SALE}.buyActionHash`] = vi.fn(async () => TypedDataEncoder.hashStruct('Buy', action.types, action.message));
+    await press('Prove with ZKProofport');
+    expect(x.create.mock.calls[0][1].action.message.buyer).toBe(buyer);
+    expect(host.querySelector('a[href^="zkproofport://"]')).toBeTruthy();
+  });
+  it('a test wallet buys right after a proof, and is told to top up when it runs short', async () => {
+    localStorage.clear();
+    x.reads[`${USD}.confidentialBalanceOf`] = vi.fn(async () => ZeroHash);
+    await act(async () => { root.render(<MoaDemo key="tab" testWallet />); });
+    const { Wallet } = await import('ethers');
+    const buyer = new Wallet(Object.values({ ...localStorage })[0] as string).address;
+    const action = buyAction(buyer);
+    x.reads[`${SALE}.buyActionHash`] = vi.fn(async () => TypedDataEncoder.hashStruct('Buy', action.types, action.message));
+    x.poll.mockImplementation(async () => moaResult(scope, action));
+    await press('Prove with ZKProofport');
+    expect(text()).toContain('Proof accepted.');
+    expect(input().value).toBe('100');
+    await buy('100');
+    expect(alert()).toMatch(/Get test USD first/);
+    expect(x.sends[`${SALE}.buy`]).not.toHaveBeenCalled();
+    await press('Get 1,000 test USD');
+    expect(text()).toContain('1,000 test USD added.');
+    x.reads[`${USD}.confidentialBalanceOf`] = vi.fn(async () => H.usd);
+    x.sends[`${SALE}.buy`] = vi.fn(async () => tx({ logs: [purchaseLog(buyer)] }));
+    await buy('100');
+    expect(x.sends[`${SALE}.buy`]).toHaveBeenCalledTimes(1);
+    expect(text()).not.toContain('Confirm in your wallet');
+  });
+  it('without a browser wallet, the purchase page uses the test wallet instead of waiting for one', async () => {
+    delete (window as Window & { ethereum?: unknown }).ethereum;
+    await act(async () => { root.render(<MoaDemo key="none" />); });
+    expect(button('Prove with ZKProofport')).toBeTruthy();
+    expect(x.walletConnect).not.toHaveBeenCalled();
   });
   it('adds BSC testnet to a wallet that does not know it', async () => {
     wallet.chain = '0x1';

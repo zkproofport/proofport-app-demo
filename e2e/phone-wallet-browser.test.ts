@@ -48,7 +48,7 @@ describe.each(DEMOS)('$tab on an iPhone browser', ({ tab, query, button, chain }
         (window as any).opened = [];
         window.open = ((url: string) => { (window as any).opened.push(String(url)); return null; }) as typeof window.open;
       });
-      await page.goto(`${origin}/?tab=${tab}${query}`);
+      await page.goto(`${origin}/?tab=${tab}${query}&wallet=app`);
       expect(await page.evaluate(() => 'ethereum' in window)).toBe(false);
       const shot = (name: string) => page.screenshot({ path: path.join(shots, `${tab}-${has ? 'has' : 'adds'}-${name}.png`) });
       await page.locator(`#content-${tab}`).getByRole('button', { name: button, exact: true }).last().click();

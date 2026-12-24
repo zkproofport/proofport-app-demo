@@ -7,23 +7,29 @@ import CircuitDemo from './CircuitDemo';
 import MoaDemo from './MoaDemo';
 import './moa.css';
 
-/** The purchase on BSC testnet, which needs a wallet connected to the page. */
+/** The same purchase paid by the visitor's own wallet. */
 export const MOA_SALE_LINK = '?tab=binance&sale=1';
+/** The Binance KYC proof alone, with an example order. */
+export const MOA_PROOF_LINK = '?tab=binance&proof=1';
 
 /**
- * Moa opens on the proof, like every other demo: one button, then the app. The
- * purchase is a page of its own, because it cannot start without a wallet and
- * a phone browser has none of its own.
+ * Moa opens on the purchase, proof first: a test wallet on the page pays, so
+ * every browser can finish it. Nothing may stand in front of the proof.
  */
 export default function MoaTab() {
-  const [sale, setSale] = useState(false);
-  useEffect(() => setSale(new URLSearchParams(window.location.search).get('sale') === '1'), []);
+  const [view, setView] = useState<'purchase' | 'wallet' | 'proof'>('purchase');
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    setView(query.get('sale') === '1' ? 'wallet' : query.get('proof') === '1' ? 'proof' : 'purchase');
+  }, []);
   const demo = demoById('binance');
   if (!demo) throw new Error("No demo 'binance' in the catalog.");
   return <>
-    {sale ? <MoaDemo /> : <CircuitDemo demo={demo} />}
-    <p className="moa-switch">{sale
-      ? <a href="?tab=binance">Back to the Binance KYC proof</a>
-      : <a href={MOA_SALE_LINK}>Buy MOA test tokens with your own wallet<ArrowUpRight size={14} /></a>}</p>
+    {view === 'proof' ? <CircuitDemo demo={demo} /> : <MoaDemo key={view} testWallet={view === 'purchase'} />}
+    <p className="moa-switch">
+      {view !== 'purchase' && <a href="?tab=binance">Buy with a test wallet</a>}
+      {view !== 'wallet' && <a href={MOA_SALE_LINK}>Buy with your own wallet<ArrowUpRight size={14} /></a>}
+      {view !== 'proof' && <a href={MOA_PROOF_LINK}>Try only the proof<ArrowUpRight size={14} /></a>}
+    </p>
   </>;
 }

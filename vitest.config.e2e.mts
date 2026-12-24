@@ -3,6 +3,8 @@ import { defineConfig } from 'vitest/config';
 
 export const SSIAT_CLAIM_E2E = 'e2e/ssiat-claim.test.ts';
 export const MOA_E2E = ['e2e/moa-sale.test.ts', 'e2e/moa-sale-browser.test.ts', 'e2e/moa-live.test.ts'];
+/** Spends the demo's testnet fee wallet: scripts/test-wallet-live-e2e.sh. */
+export const TEST_WALLET_LIVE_E2E = 'e2e/test-wallet-live.test.ts';
 
 /**
  * The tests that need a relay answering over HTTP.
@@ -24,5 +26,5 @@ export const MOA_E2E = ['e2e/moa-sale.test.ts', 'e2e/moa-sale-browser.test.ts', 
 export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('.', import.meta.url)) } },
   oxc: { jsx: { runtime: 'automatic', importSource: 'react' } },
-  test: { environment: 'node', include: ['e2e/**/*.test.ts'], exclude: ['**/node_modules/**', SSIAT_CLAIM_E2E, ...MOA_E2E] },
+  test: { environment: 'node', include: ['e2e/**/*.test.ts'], exclude: ['**/node_modules/**', SSIAT_CLAIM_E2E, TEST_WALLET_LIVE_E2E, ...MOA_E2E] },
 });

@@ -8,7 +8,7 @@ import { DEMO_OPRF_DOMAIN, oprfEnvironmentForChain } from './oprf';
 import { createSDK } from './sdk';
 import { waitForVaultReceipt } from './giwa-vault';
 import { guardWalletProvider } from './wallet-provider';
-import { activeWallet, openWallet, watchWallet, type WalletProvider } from './wallet-connection';
+import { activeWallet, openPageWallet, openWallet, startsOnPageWallet, wantsWalletApp, watchWallet, type WalletProvider } from './wallet-connection';
 import { DEMO_PROOF_WAIT_MS, describeFailure, isPendingRelayStatus, settleRelayResult } from './relay-outcome';
 import { openMoaEncryption, type EncryptedRef, type MoaEncryption } from './moa-encryption';
 import {
@@ -53,7 +53,7 @@ function configuredSale(): { address: string; error: '' } | { address: null; err
   catch (cause) { return { address: null, error: (cause as Error).message }; }
 }
 
-export function useMoaSale() {
+export function useMoaSale({ preferTestWallet = false }: { preferTestWallet?: boolean } = {}) {
   const [account, setAccount] = useState('');
   const [phase, setPhase] = useState<MoaPhase>('idle');
   const [step, setStep] = useState<MoaStep | null>(null);
@@ -69,6 +69,13 @@ export function useMoaSale() {
   const [purchase, setPurchase] = useState<MoaPurchase | null>(null);
   const [usdAdded, setUsdAdded] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  /** The account is the page's own test wallet, which signs without asking. */
+  const [testWallet, setTestWallet] = useState(false);
+  const pageWallet = useRef<ReturnType<typeof openPageWallet> | null>(null);
+  function startTestWallet() {
+    pageWallet.current = openPageWallet(BSC_TESTNET_WALLET_PARAMS);
+    setAccount(pageWallet.current.account); setTestWallet(true);
+  }
   const sale = configuredSale();
   const sdk = useRef<ProofportSDK | null>(null);
   const rpc = useRef<JsonRpcProvider | null>(null);
@@ -98,6 +105,17 @@ export function useMoaSale() {
     } catch { setReadError('The sale could not be read from BSC testnet. Retry in a moment.'); }
   }, [readProvider]);
 
+  /** A wallet that never held test USD has no encrypted balance at all, so zero is known without a signature. */
+  const usdToken = info?.usd;
+  useEffect(() => {
+    if (!testWallet || !account || !usdToken) return;
+    let current = true;
+    void new Contract(usdToken, CONFIDENTIAL_TOKEN_ABI, readProvider()).confidentialBalanceOf(account).then((handle: string) => {
+      if (current && handle === ZeroHash) setBalances(known => known.usd === null ? { ...known, usd: BigInt(0) } : known);
+    }, () => {});
+    return () => { current = false; };
+  }, [testWallet, account, usdToken, readProvider]);
+
   function closeEncryption() {
     const open = encryption.current;
     encryption.current = null;
@@ -116,6 +134,8 @@ export function useMoaSale() {
   }, [refresh]);
   useEffect(() => {
     const changed = () => {
+      // The browser's wallet says nothing about a demo that runs on the page's own.
+      if (pageWallet.current) return;
       // The proof names the connected wallet, and every amount on the page is that wallet's.
       walletVersion.current++; locked.current = false;
       dropProof(); closeEncryption();
@@ -123,12 +143,23 @@ export function useMoaSale() {
       setError(STALE_WALLET);
     };
     const unwatch = watchWallet(changed);
+    if (preferTestWallet ? !wantsWalletApp() : startsOnPageWallet()) { startTestWallet(); }
     return () => {
       unwatch();
       walletVersion.current++; proofVersion.current++;
       sdk.current?.disconnect(); closeEncryption(); rpc.current?.destroy(); rpc.current = null;
     };
   }, []);
+
+  function clearWallet() {
+    dropProof(); setPhase('idle'); setBalances(HIDDEN); setPurchase(null); setUsdAdded(false); setTxHash(''); setError('');
+  }
+  /** Buy with the page's own test wallet; nothing has to be connected. */
+  function connectTestWallet() {
+    if (locked.current || requesting.current) return;
+    walletVersion.current++; closeEncryption(); clearWallet();
+    startTestWallet();
+  }
 
   async function connect() {
     if (locked.current || requesting.current) return;
@@ -141,7 +172,7 @@ export function useMoaSale() {
       if (!latest[0] || !isAddress(latest[0]) || Number(await provider.request({ method: 'eth_chainId' })) !== BSC_TESTNET_CHAIN_ID || settled !== walletVersion.current) {
         throw new Error('Reconnect your wallet on BSC testnet.');
       }
-      dropProof(); setPhase('idle'); setBalances(HIDDEN); setPurchase(null); setUsdAdded(false); setTxHash(''); setError('');
+      closeEncryption(); clearWallet(); setTestWallet(false); pageWallet.current = null;
       setAccount(latest[0]);
     } catch (cause) { setError(moaErrorMessage(cause)); }
     finally { setConnecting(false); locked.current = false; }
@@ -149,7 +180,7 @@ export function useMoaSale() {
 
   /** The connected wallet, checked again right before it signs anything. */
   async function currentWallet(isCurrent: () => boolean): Promise<{ provider: WalletProvider; signer: JsonRpcSigner }> {
-    const provider = activeWallet();
+    const provider = pageWallet.current ?? activeWallet();
     if (!provider) throw new Error('Connect the buying wallet first.');
     const accounts = await provider.request({ method: 'eth_accounts' }) as string[];
     if (accounts[0]?.toLowerCase() !== account.toLowerCase() || Number(await provider.request({ method: 'eth_chainId' })) !== BSC_TESTNET_CHAIN_ID) {
@@ -396,7 +427,7 @@ export function useMoaSale() {
   });
 
   return {
-    account, phase, step, info, readError, error, notice, qr, deepLink, proof, balances, txHash, purchase, usdAdded, connecting,
+    account, testWallet, connectTestWallet, phase, step, info, readError, error, notice, qr, deepLink, proof, balances, txHash, purchase, usdAdded, connecting,
     remaining: balances.purchased === null ? null : MOA_LIMIT - balances.purchased,
     saleAddress: sale.address, configError: sale.error, proving: PROVING.includes(phase), working: step !== null,
     connect, refresh, getTestUsd, requestProof, cancelProof, buy, reveal,

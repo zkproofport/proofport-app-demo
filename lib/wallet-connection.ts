@@ -1,11 +1,13 @@
 import type { Eip1193Provider } from 'ethers';
 import type { DemoEthereumProvider } from './walletconnect-provider';
+import { createPageWallet } from './page-wallet';
 
 /**
  * The wallet a demo talks to, in any browser: the one the browser carries when
- * there is one (an extension, or a wallet app's own browser), and otherwise a
- * wallet app reached over WalletConnect. On a phone that opens the wallet app;
- * on a computer it shows a QR code.
+ * there is one (an extension, or a wallet app's own browser), and otherwise the
+ * page's own test wallet (page-wallet.ts), so no demo stops at a wallet step.
+ * `?wallet=app` asks for a wallet app over WalletConnect instead; that needs the
+ * site on the WalletConnect project's list.
  */
 export type WalletProvider = Eip1193Provider & {
   on?: (event: string, listener: (...args: unknown[]) => void) => void;
@@ -87,6 +89,13 @@ async function selectChain(provider: WalletProvider, chain: WalletChain, overWal
     await change();
   }
 }
+
+/** The page's own test wallet on `chain`. Each demo keeps its own: several stay mounted at once, on different networks. */
+export const openPageWallet = (chain: WalletChain): WalletProvider & { readonly account: string } => createPageWallet(chain);
+/** Whether a demo starts on the page's own test wallet: there is no other, and no wallet app was asked for. */
+export const startsOnPageWallet = () => !injected() && !wantsWalletApp();
+export const wantsWalletApp = () => new URLSearchParams(location.search).get('wallet') === 'app';
+export const hasBrowserWallet = () => !!injected();
 
 /** Connects a wallet and puts it on `chain`; the caller then reads the account from the result. */
 export async function openWallet(chain: WalletChain): Promise<WalletProvider> {

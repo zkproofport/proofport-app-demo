@@ -8,7 +8,7 @@ import { GIWA_CHAIN_ID } from './giwa-membership';
 import { DEMO_OPRF_DOMAIN, oprfEnvironmentForChain } from './oprf';
 import { signerVariantArgument } from './verifier-deployments';
 import { createSDK } from './sdk';
-import { activeWallet, openWallet, watchWallet } from './wallet-connection';
+import { activeWallet, openPageWallet, openWallet, startsOnPageWallet, watchWallet } from './wallet-connection';
 import { EXPLORER, GIWA_RPC, GIWA_WALLET_PARAMS, guardGiwaWalletProvider, waitForVaultReceipt } from './giwa-vault';
 import { DEMO_PROOF_WAIT_MS, describeFailure, isPendingRelayStatus, settleRelayResult } from './relay-outcome';
 import {
@@ -60,6 +60,13 @@ export function useSsiatDrop() {
   const [txHash, setTxHash] = useState('');
   const [receipt, setReceipt] = useState<{ hash: string; amount: bigint; recipient: string } | null>(null);
   const [connecting, setConnecting] = useState(false);
+  /** The account is the page's own test wallet, which signs without asking. */
+  const [testWallet, setTestWallet] = useState(false);
+  const pageWallet = useRef<ReturnType<typeof openPageWallet> | null>(null);
+  function startTestWallet() {
+    pageWallet.current = openPageWallet(GIWA_WALLET_PARAMS);
+    setAccount(pageWallet.current.account); setTestWallet(true);
+  }
   const drop = configuredDrop();
   const sdk = useRef<ProofportSDK | null>(null);
   const rpc = useRef<JsonRpcProvider | null>(null);
@@ -122,13 +129,23 @@ export function useSsiatDrop() {
   }, [refresh]);
   useEffect(() => {
     const changed = () => {
+      // The browser's wallet says nothing about a demo that runs on the page's own.
+      if (pageWallet.current) return;
       // The proof is bound to the connected recipient; a different wallet or chain voids it.
       walletVersion.current++; reset(); setAccount('');
       setError(STALE_WALLET);
     };
     const unwatch = watchWallet(changed);
+    if (startsOnPageWallet()) { startTestWallet(); }
     return () => { unwatch(); version.current++; sdk.current?.disconnect(); rpc.current?.destroy(); rpc.current = null; };
   }, []);
+
+  /** Continue without a wallet: the page's own test wallet receives the seeds. */
+  function connectTestWallet() {
+    if (walletBusy.current || locked.current) return;
+    walletVersion.current++; reset();
+    startTestWallet();
+  }
 
   async function connect() {
     if (walletBusy.current || locked.current) return;
@@ -138,7 +155,7 @@ export function useSsiatDrop() {
       const connectedVersion = walletVersion.current;
       const latest = await provider.request({ method: 'eth_accounts' }) as string[];
       if (!latest[0] || !isAddress(latest[0]) || Number(await provider.request({ method: 'eth_chainId' })) !== GIWA_CHAIN_ID || connectedVersion !== walletVersion.current) throw new Error('Reconnect your wallet on GIWA Sepolia.');
-      reset(); setAccount(latest[0]);
+      reset(); setTestWallet(false); pageWallet.current = null; setAccount(latest[0]);
     } catch (cause) { setError(ssiatErrorMessage(cause)); }
     finally { walletBusy.current = false; setConnecting(false); }
   }
@@ -234,7 +251,7 @@ export function useSsiatDrop() {
     setError(''); setTxHash(''); setPhase('claiming');
     try {
       const address = ssiatDropAddress();
-      const provider = activeWallet();
+      const provider = pageWallet.current ?? activeWallet();
       if (!provider) throw new Error('Connect the recipient wallet first.');
       const accounts = await provider.request({ method: 'eth_accounts' }) as string[];
       if (accounts[0]?.toLowerCase() !== account.toLowerCase() || Number(await provider.request({ method: 'eth_chainId' })) !== GIWA_CHAIN_ID) {
@@ -265,7 +282,7 @@ export function useSsiatDrop() {
   }
 
   return {
-    account, phase, info, readError, error, notice, qr, deepLink, proof, txHash, receipt, connecting,
+    account, testWallet, connectTestWallet, phase, info, readError, error, notice, qr, deepLink, proof, txHash, receipt, connecting,
     dropAddress: drop.address, configError: drop.error, busy: BUSY.includes(phase),
     connect, refresh, requestProof, claim, reset,
   };

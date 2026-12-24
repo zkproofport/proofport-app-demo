@@ -203,7 +203,7 @@ Markets shows the received proof's byte count, abbreviated bytes and public-inpu
 | GIWA | Gotgan: action-authorized dKRW testnet vault | `/?tab=giwa` | `giwa_attestation` |
 | Seed drop | Ssiat: testnet seed drop for GIWA Playground faucet wallets | `/?tab=ssiat` | `dojang_playground` |
 | Human Passport | Townhall: human-only discussion board | `/?tab=passport` | `human_passport_score` |
-| Binance KYC | Moa: example token sale for verified buyers; the purchase on BSC testnet (`contracts/README.md`) is at `/?tab=binance&sale=1` | `/?tab=binance` | `binance_attestation` |
+| Binance KYC | Moa: token sale for verified buyers on BSC testnet (`contracts/README.md`); `&sale=1` pays with your own wallet, `&proof=1` is the proof alone | `/?tab=binance` | `binance_attestation` |
 | KYC | Common: Coinbase KYC DeFi interface | `/?tab=kyc` | `coinbase_attestation` |
 | Country | Borderless: country blocklist exclusion | `/?tab=country` | `coinbase_country_attestation` |
 | Work email | zk blind: anonymous workplace community | `/?tab=email` | `oidc_domain_attestation` |
@@ -233,7 +233,7 @@ read-only contract check or in-browser verification through the SDK. Neither
 option sends a transaction. Access is an in-memory example, not server-enforced
 authorization. The sample venues and unlocked content are fictional.
 
-Gotgan uses the SDK to bind a `Deposit` action to the connected operational account, asset, amount and nonce. Any browser-wallet account can connect; connect before generating a proof. The Vault automatically verifies the returned proof, with no separate verification buttons. Changing account or network invalidates the current proof. It pins the CIP-4 test issuer root, current GIWA Sepolia verifier, the 132-input format and the pinned OPRF key and domain, then preflights the deployed Vault. Unlike the content-only demos, its explicit approve/deposit/withdraw buttons send testnet token transactions. See [GIWA-VAULT-DEMO.md](GIWA-VAULT-DEMO.md).
+Gotgan uses the SDK to bind a `Deposit` action to the connected operational account, asset, amount and nonce. Any browser-wallet account can connect; a browser without a wallet uses a test wallet the page makes, with its network fees covered. The Vault automatically verifies the returned proof, with no separate verification buttons. Changing account or network invalidates the current proof. It pins the CIP-4 test issuer root, current GIWA Sepolia verifier, the 132-input format and the pinned OPRF key and domain, then preflights the deployed Vault. Unlike the content-only demos, its explicit approve/deposit/withdraw buttons send testnet token transactions. See [GIWA-VAULT-DEMO.md](GIWA-VAULT-DEMO.md).
 
 
 Country proofs must match the entire inclusion/exclusion policy. Email proofs

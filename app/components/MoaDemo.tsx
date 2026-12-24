@@ -33,6 +33,19 @@ const STEP_TEXT: Record<MoaStep, string> = {
   'buy-read': 'Purchase confirmed. Sign in your wallet to read your amounts. This can take two minutes.',
   reveal: 'Sign in your wallet to read your amounts. This can take two minutes.',
 };
+/** The same steps when the page's own test wallet signs by itself. */
+const TEST_WALLET_STEP_TEXT: Record<MoaStep, string> = {
+  'usd-mint': 'Minting test USD (1 of 3).',
+  'usd-approve': 'Allowing the test USD to be made confidential (2 of 3).',
+  'usd-wrap': 'Making your test USD confidential (3 of 3).',
+  'buy-check': 'Checking your proof on BSC testnet.',
+  'buy-approve': 'Allowing the sale to take your payment for one hour.',
+  'buy-encrypt': 'Encrypting your amount. The first time takes a little longer.',
+  'buy-send': 'Sending your purchase.',
+  'buy-confirm': 'Purchase sent. Waiting for confirmation.',
+  'buy-read': 'Purchase confirmed. Reading your amounts. This can take two minutes.',
+  reveal: 'Reading your amounts. This can take two minutes.',
+};
 /** What the proof step says while a request is open. */
 const WAITING_TEXT: Partial<Record<MoaPhase, string>> = {
   requesting: 'Preparing the proof request',
@@ -45,25 +58,76 @@ function Step({ number, title, done, children }: { number: number; title: string
   return <li data-done={done}><span className="moa-step-number" aria-hidden="true">{done ? <Check size={16} weight="bold" /> : number}</span><div><h3>{title}{done && <span className="sr-only"> (done)</span>}</h3>{children}</div></li>;
 }
 
-export default function MoaDemo() {
-  const flow = useMoaSale();
+/** `testWallet`: start on the page's own test wallet, so the proof is the first step in any browser. */
+export default function MoaDemo({ testWallet: preferTestWallet = false }: { testWallet?: boolean }) {
+  const flow = useMoaSale({ preferTestWallet });
+  const { testWallet } = flow;
   const [amount, setAmount] = useState('');
   const [mobile, setMobile] = useState(false);
   useEffect(() => setMobile(isMobileDevice()), []);
+  useEffect(() => { if (testWallet) setAmount('100'); }, [testWallet]);
   const { account, phase, step, info, proof, balances, purchase, working, proving } = flow;
   const open = flow.saleAddress !== null;
   const waitingText = proving ? WAITING_TEXT[phase] : undefined;
   if (proving && !waitingText) throw new Error(`No Moa wording for phase '${phase}'. Known: ${Object.keys(WAITING_TEXT).join(', ')}.`);
   const locked = working || proving || flow.connecting;
   // A phone browser may not open the wallet app by itself for each confirmation.
-  const app = mobile && step ? walletApp() : null;
-  const running = <p className="moa-pending" role="status"><span className="moa-spinner" />{step && STEP_TEXT[step]}{app && <a href={app.href}>Open {app.name}<ArrowUpRight size={14} /></a>}</p>;
+  const app = mobile && step && !testWallet ? walletApp() : null;
+  const running = <p className="moa-pending" role="status"><span className="moa-spinner" />{step && (testWallet ? TEST_WALLET_STEP_TEXT : STEP_TEXT)[step]}{app && <a href={app.href}>Open {app.name}<ArrowUpRight size={14} /></a>}</p>;
   const usdRunning = step !== null && USD_STEPS.includes(step);
 
   function submit(event: FormEvent) {
     event.preventDefault();
     void flow.buy(amount);
   }
+
+  const walletStep = <Step number={1} title="Connect the wallet that pays" done={!!account}>
+      {account ? <p title={account}>{short(account)} on BSC testnet</p> : <>
+        <p>This can be any wallet. It does not need to hold your BABT.</p>
+        <button type="button" className="moa-primary" onClick={() => void flow.connect()} disabled={locked}>{flow.connecting ? 'Connecting…' : 'Connect wallet'}</button>
+        {flow.error && <p className="moa-error" role="alert">{flow.error}</p>}
+      </>}
+    </Step>;
+  const usdStep = <Step number={2} title="Get test USD" done={flow.usdAdded || purchase !== null || (balances.usd !== null && balances.usd > BigInt(0))}>
+      {testWallet ? <p>Free, with no value. Get more whenever your balance runs short.</p>
+              : <p>Free, with no value. Network fees need a little tBNB from the <a href={BSC_TESTNET_FAUCET} target="_blank" rel="noreferrer">testnet faucet<ArrowUpRight size={13} /></a></p>}
+      {account && <button type="button" className="moa-secondary" onClick={() => void flow.getTestUsd()} disabled={locked}>Get 1,000 test USD</button>}
+      {usdRunning && running}
+      {flow.usdAdded && <p role="status">1,000 test USD added.</p>}
+    </Step>;
+  const proofStep = <Step number={testWallet ? 1 : 3} title="Prove you completed Binance KYC" done={!!proof}>
+      {proof ? <>
+        <p role="status">Proof accepted. <span suppressHydrationWarning>Buy before {clock(proof.attestedAt + MOA_PROOF_LIFETIME_SECONDS)}.</span></p>
+        <button type="button" className="moa-link" onClick={() => void flow.requestProof()} disabled={locked}>Create a new proof</button>
+      </> : proving ? <div className="moa-request" aria-live="polite">
+        <p className="moa-pending"><span className="moa-spinner" />{waitingText}</p>
+        {phase === 'waiting' && <>
+          {!mobile && <img src={flow.qr} width={300} height={300} alt="Scan with ZKProofport to prove Binance KYC for this purchase" />}
+          <p>{mobile ? 'Open ZKProofport and sign with the wallet that holds your BABT.' : 'Scan with ZKProofport, and sign with the wallet that holds your BABT.'}</p>
+          <a href={flow.deepLink}>Open ZKProofport<ArrowUpRight size={14} /></a>
+          <AppDownloads compact />
+        </>}
+        <button type="button" className="moa-link" onClick={flow.cancelProof}>Cancel proof request</button>
+      </div> : <>
+        {phase === 'ended' && <p role="status">{flow.notice}</p>}
+        <p>Use the wallet that holds your Binance Account Bound Token (BABT). Its address is not in the proof.</p>
+        {account && <button type="button" className="moa-primary" onClick={() => void flow.requestProof()} disabled={locked}>{phase === 'ended' || phase === 'blocked' ? 'Try again' : 'Prove with ZKProofport'}</button>}
+      </>}
+    </Step>;
+  const buyStep = <Step number={testWallet ? 3 : 4} title="Buy MOA" done={purchase !== null && purchase.amount !== null && purchase.amount > BigInt(0)}>
+      {proof && <form onSubmit={submit}>
+        <label htmlFor="moa-amount">Amount of MOA</label>
+        <input id="moa-amount" inputMode="decimal" autoComplete="off" value={amount} placeholder="100" maxLength={32} disabled={working} onChange={event => setAmount(event.target.value)} />
+        <button type="submit" className="moa-primary" disabled={locked}>Buy MOA</button>
+      </form>}
+      {step !== null && step !== 'reveal' && !usdRunning && running}
+      {purchase && <div className="moa-note" role="status">
+        {purchase.amount === null ? <><h3>Purchase confirmed</h3><p>{working ? 'Reading the amount.' : 'Press Show my amounts to see how much you bought.'}</p></>
+          : purchase.amount === BigInt(0) ? <><h3>Nothing was bought</h3><p>{displayAmount(purchase.requested)} MOA is over what you can still buy or over your test USD. You paid nothing.</p></>
+          : <><h3>You bought {displayAmount(purchase.amount)} MOA</h3><p>You paid {displayAmount(purchase.amount)} test USD.</p></>}
+        <a href={txLink(purchase.hash)} target="_blank" rel="noreferrer">View transaction<ArrowUpRight size={14} /></a>
+      </div>}
+    </Step>;
 
   return <main className="circuit-demo demo-binance" id="content-binance" tabIndex={-1}>
     <header className="experience-masthead"><div className="experience-wordmark">Moa</div><span>Token sale for verified people</span><span className="experience-demo-label">Testnet demo</span></header>
@@ -95,53 +159,9 @@ export default function MoaDemo() {
 
       <section className="moa-buy" aria-label="Buy MOA">
         {!open ? <div className="moa-note" role="status"><h3>The sale is closed</h3><p>Moa is not taking purchases right now.</p></div> : <ol className="moa-steps">
-          <Step number={1} title="Connect the wallet that pays" done={!!account}>
-            {account ? <p title={account}>{short(account)} on BSC testnet</p> : <>
-              <p>This can be any wallet. It does not need to hold your BABT.</p>
-              <button type="button" className="moa-primary" onClick={() => void flow.connect()} disabled={locked}>{flow.connecting ? 'Connecting…' : 'Connect wallet'}</button>
-              {flow.error && <p className="moa-error" role="alert">{flow.error}</p>}
-            </>}
-          </Step>
-          <Step number={2} title="Get test USD" done={flow.usdAdded || purchase !== null || (balances.usd !== null && balances.usd > BigInt(0))}>
-            <p>Free, with no value. Network fees need a little tBNB from the <a href={BSC_TESTNET_FAUCET} target="_blank" rel="noreferrer">testnet faucet<ArrowUpRight size={13} /></a></p>
-            {account && <button type="button" className="moa-secondary" onClick={() => void flow.getTestUsd()} disabled={locked}>Get 1,000 test USD</button>}
-            {usdRunning && running}
-            {flow.usdAdded && <p role="status">1,000 test USD added.</p>}
-          </Step>
-          <Step number={3} title="Prove you completed Binance KYC" done={!!proof}>
-            {proof ? <>
-              <p role="status">Proof accepted. <span suppressHydrationWarning>Buy before {clock(proof.attestedAt + MOA_PROOF_LIFETIME_SECONDS)}.</span></p>
-              <button type="button" className="moa-link" onClick={() => void flow.requestProof()} disabled={locked}>Create a new proof</button>
-            </> : proving ? <div className="moa-request" aria-live="polite">
-              <p className="moa-pending"><span className="moa-spinner" />{waitingText}</p>
-              {phase === 'waiting' && <>
-                {!mobile && <img src={flow.qr} width={300} height={300} alt="Scan with ZKProofport to prove Binance KYC for this purchase" />}
-                <p>{mobile ? 'Open ZKProofport and sign with the wallet that holds your BABT.' : 'Scan with ZKProofport, and sign with the wallet that holds your BABT.'}</p>
-                <a href={flow.deepLink}>Open ZKProofport<ArrowUpRight size={14} /></a>
-                <AppDownloads compact />
-              </>}
-              <button type="button" className="moa-link" onClick={flow.cancelProof}>Cancel proof request</button>
-            </div> : <>
-              {phase === 'ended' && <p role="status">{flow.notice}</p>}
-              <p>Use the wallet that holds your Binance Account Bound Token (BABT). Its address is not in the proof.</p>
-              {account && <button type="button" className="moa-primary" onClick={() => void flow.requestProof()} disabled={locked}>{phase === 'ended' || phase === 'blocked' ? 'Try again' : 'Prove with ZKProofport'}</button>}
-            </>}
-          </Step>
-          <Step number={4} title="Buy MOA" done={purchase !== null && purchase.amount !== null && purchase.amount > BigInt(0)}>
-            {proof && <form onSubmit={submit}>
-              <label htmlFor="moa-amount">Amount of MOA</label>
-              <input id="moa-amount" inputMode="decimal" autoComplete="off" value={amount} placeholder="100" maxLength={32} disabled={working} onChange={event => setAmount(event.target.value)} />
-              <button type="submit" className="moa-primary" disabled={locked}>Buy MOA</button>
-            </form>}
-            {step !== null && step !== 'reveal' && !usdRunning && running}
-            {purchase && <div className="moa-note" role="status">
-              {purchase.amount === null ? <><h3>Purchase confirmed</h3><p>{working ? 'Reading the amount.' : 'Press Show my amounts to see how much you bought.'}</p></>
-                : purchase.amount === BigInt(0) ? <><h3>Nothing was bought</h3><p>{displayAmount(purchase.requested)} MOA is over what you can still buy or over your test USD. You paid nothing.</p></>
-                : <><h3>You bought {displayAmount(purchase.amount)} MOA</h3><p>You paid {displayAmount(purchase.amount)} test USD.</p></>}
-              <a href={txLink(purchase.hash)} target="_blank" rel="noreferrer">View transaction<ArrowUpRight size={14} /></a>
-            </div>}
-          </Step>
+          {testWallet ? <>{proofStep}{usdStep}{buyStep}</> : <>{walletStep}{usdStep}{proofStep}{buyStep}</>}
         </ol>}
+        {testWallet && account && <p>Paid by a test wallet this page made for you, {short(account)}. Its network fees are covered.</p>}
         {account && flow.error && <p className="moa-error" role="alert">{flow.error}</p>}
         {flow.txHash && !purchase && <a className="moa-tx" href={txLink(flow.txHash)} target="_blank" rel="noreferrer">Track transaction<ArrowUpRight size={14} /></a>}
       </section>

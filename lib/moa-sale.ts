@@ -13,13 +13,15 @@ import { proofSignerVariant, signerVariantArgument, variantVerifierAddress } fro
 
 export const BSC_TESTNET_CHAIN_ID = 97;
 export const BSC_TESTNET_RPC = 'https://bsc-testnet-rpc.publicnode.com';
+/** Asked in turn when one does not answer (lib/patience.ts). */
+export const BSC_TESTNET_RPCS = [BSC_TESTNET_RPC, 'https://bsc-testnet.bnbchain.org'];
 export const BSC_TESTNET_EXPLORER = 'https://testnet.bscscan.com';
 /** Where a wallet gets tBNB for network fees. */
 export const BSC_TESTNET_FAUCET = 'https://www.bnbchain.org/en/testnet-faucet';
 /** What a wallet needs to add the network. */
 export const BSC_TESTNET_WALLET_PARAMS = Object.freeze({
   chainId: '0x61', chainName: 'BNB Smart Chain Testnet', nativeCurrency: { name: 'BNB', symbol: 'tBNB', decimals: 18 },
-  rpcUrls: [BSC_TESTNET_RPC], blockExplorerUrls: [BSC_TESTNET_EXPLORER],
+  rpcUrls: BSC_TESTNET_RPCS, blockExplorerUrls: [BSC_TESTNET_EXPLORER],
 });
 
 /**

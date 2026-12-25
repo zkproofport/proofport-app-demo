@@ -1,18 +1,19 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserProvider, Contract, JsonRpcProvider, ZeroHash, isAddress, type JsonRpcSigner } from 'ethers';
-import { ProofportSDK, type RelayProofResult } from '@zkproofport-app/sdk';
+import { BrowserProvider, Contract, ZeroHash, isAddress, type JsonRpcSigner } from 'ethers';
+import { ProofportSDK } from '@zkproofport-app/sdk';
 import { getPinnedOprfKeyHash } from '@zkproofport-app/core';
 import { DEMO_OPRF_DOMAIN, oprfEnvironmentForChain } from './oprf';
 import { createSDK } from './sdk';
 import { waitForVaultReceipt } from './giwa-vault';
 import { guardWalletProvider } from './wallet-provider';
 import { activeWallet, openPageWallet, openWallet, startsOnPageWallet, wantsWalletApp, watchWallet, type WalletProvider } from './wallet-connection';
+import { awaitRelayAnswer, keepAsking, PatientProvider, whileAwake as timeout } from './patience';
 import { DEMO_PROOF_WAIT_MS, describeFailure, isPendingRelayStatus, settleRelayResult } from './relay-outcome';
 import { openMoaEncryption, type EncryptedRef, type MoaEncryption } from './moa-encryption';
 import {
-  BSC_TESTNET_CHAIN_ID, BSC_TESTNET_RPC, BSC_TESTNET_WALLET_PARAMS, CONFIDENTIAL_TOKEN_ABI, MOA_CIRCUIT, MOA_LIMIT, MOA_PROOF_ERRORS,
+  BSC_TESTNET_CHAIN_ID, BSC_TESTNET_RPCS, BSC_TESTNET_WALLET_PARAMS, CONFIDENTIAL_TOKEN_ABI, MOA_CIRCUIT, MOA_LIMIT, MOA_PROOF_ERRORS,
   MOA_SALE_ABI, MOA_SIGNER_VARIANTS, MOA_VERIFIERS, PAYMENT_APPROVAL_SECONDS, TEST_CASH_ABI, TEST_USD_AMOUNT, assertExpectedSale, buildMoaBuyAction,
   expectedMoaScope, moaErrorMessage, moaErrorName, moaSaleAddress, parseMoaAmount, prepareMoaBuyerProof, purchasedAmountHandle,
   type MoaBuyerProof,
@@ -41,11 +42,6 @@ const STALE_WALLET = 'Wallet or network changed. Reconnect the buying wallet and
 const PROVING: readonly MoaPhase[] = ['requesting', 'waiting', 'verifying'];
 const HIDDEN: MoaBalances = { moa: null, usd: null, purchased: null };
 const BSC_TESTNET = { id: BSC_TESTNET_CHAIN_ID, name: 'BSC testnet' };
-const timeout = async <T,>(promise: Promise<T>, ms = 30000): Promise<T> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try { return await Promise.race([promise, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The request timed out. Please try again.')), ms); })]); }
-  finally { clearTimeout(timer); }
-};
 
 /** The configured sale, or null with the reason; the tab renders a notice instead of guessing an address. */
 function configuredSale(): { address: string; error: '' } | { address: null; error: string } {
@@ -78,7 +74,7 @@ export function useMoaSale({ preferTestWallet = false }: { preferTestWallet?: bo
   }
   const sale = configuredSale();
   const sdk = useRef<ProofportSDK | null>(null);
-  const rpc = useRef<JsonRpcProvider | null>(null);
+  const rpc = useRef<PatientProvider | null>(null);
   const encryption = useRef<Promise<MoaEncryption> | null>(null);
   const proofVersion = useRef(0);
   const walletVersion = useRef(0);
@@ -88,7 +84,7 @@ export function useMoaSale({ preferTestWallet = false }: { preferTestWallet?: bo
   /** The newest block one of this page's transactions is in; amounts are never read from before it. */
   const seenBlock = useRef(0);
   const readProvider = useCallback(() => {
-    if (!rpc.current) rpc.current = new JsonRpcProvider(BSC_TESTNET_RPC, BSC_TESTNET_CHAIN_ID, { staticNetwork: true, cacheTimeout: -1 });
+    if (!rpc.current) rpc.current = new PatientProvider(BSC_TESTNET_RPCS, BSC_TESTNET_CHAIN_ID);
     return rpc.current;
   }, []);
   const saleReader = (address: string) => new Contract(address, MOA_SALE_ABI, readProvider());
@@ -288,13 +284,8 @@ export function useMoaSale({ preferTestWallet = false }: { preferTestWallet?: bo
       if (!isCurrent()) return;
       setQr(image); setDeepLink(pending.deepLink); setPhase('waiting');
       // Every status that is not pending ends the wait; settleRelayResult refuses one it does not know.
-      let result: RelayProofResult | undefined;
-      const expires = Date.now() + DEMO_PROOF_WAIT_MS;
-      while (isCurrent() && Date.now() < expires) {
-        const update = await timeout(client.pollResult(pending.requestId));
-        if (!isPendingRelayStatus(update.status)) { result = update; break; }
-        await new Promise(resolve => setTimeout(resolve, 2000));
-      }
+      const relay = client;
+      const result = await awaitRelayAnswer(() => relay.pollResult(pending.requestId), update => isPendingRelayStatus(update.status), () => isCurrent(), DEMO_PROOF_WAIT_MS);
       if (!isCurrent()) return;
       if (!result) throw new Error('No answer came back from the relay. Please create a new proof.');
       const outcome = settleRelayResult(result);
@@ -303,11 +294,11 @@ export function useMoaSale({ preferTestWallet = false }: { preferTestWallet?: bo
       if (outcome.kind !== 'proof') throw new Error(describeFailure(outcome));
       const bound = prepareMoaBuyerProof(outcome.result, pending.requestId, scope, oprfDomain, action);
       setPhase('verifying');
-      const nullifier = await timeout(saleReader(address).verifyBuyer(buyer, bound.signerVariant, bound.proof, bound.publicInputs));
+      const nullifier = await keepAsking(() => saleReader(address).verifyBuyer(buyer, bound.signerVariant, bound.proof, bound.publicInputs), isCurrent);
       if (!isCurrent()) return;
       if (nullifier !== bound.nullifier) throw new Error('The sale did not accept this proof.');
       // What this buyer bought earlier in the round is encrypted; only "nothing yet" is readable by all.
-      const purchased = await timeout(saleReader(address).purchasedBy(bound.nullifier)) as string;
+      const purchased = await keepAsking(() => saleReader(address).purchasedBy(bound.nullifier), isCurrent) as string;
       if (!isCurrent()) return;
       setBalances(known => ({ ...known, purchased: purchased === ZeroHash ? BigInt(0) : null }));
       setProof(bound); setPhase('ready');

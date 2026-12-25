@@ -1,27 +1,23 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserProvider, Contract, JsonRpcProvider, TypedDataEncoder, isAddress, toBeHex } from 'ethers';
-import { CIRCUIT_IDS, ProofportSDK, type RelayProofResult, type SignerVariant } from '@zkproofport-app/sdk';
+import { BrowserProvider, Contract, TypedDataEncoder, isAddress, toBeHex } from 'ethers';
+import { CIRCUIT_IDS, ProofportSDK, type SignerVariant } from '@zkproofport-app/sdk';
 import { getPinnedOprfKeyHash } from '@zkproofport-app/core';
 import { GIWA_CHAIN_ID, prepareGiwaMembershipProof } from './giwa-membership';
 import { DEMO_OPRF_DOMAIN, oprfEnvironmentForChain } from './oprf';
 import { signerVariantArgument } from './verifier-deployments';
 import { createSDK } from './sdk';
 import { activeWallet, openPageWallet, openWallet, startsOnPageWallet, watchWallet } from './wallet-connection';
+import { awaitRelayAnswer, keepAsking, PatientProvider, whileAwake as timeout } from './patience';
 import { DEMO_PROOF_WAIT_MS, describeFailure, isPendingRelayStatus, settleRelayResult } from './relay-outcome';
-import { EXPLORER, GIWA_RPC, GIWA_WALLET_PARAMS, TOKEN_ABI, TOKEN_ADDRESS, VAULT_ABI, VAULT_ADDRESS, VAULT_PROOF_ERRORS, buildGiwaDepositAction, guardGiwaWalletProvider, parseVaultAmount, vaultErrorMessage, vaultErrorName, waitForVaultReceipt } from './giwa-vault';
+import { EXPLORER, GIWA_RPCS, GIWA_WALLET_PARAMS, TOKEN_ABI, TOKEN_ADDRESS, VAULT_ABI, VAULT_ADDRESS, VAULT_PROOF_ERRORS, buildGiwaDepositAction, guardGiwaWalletProvider, parseVaultAmount, vaultErrorMessage, vaultErrorName, waitForVaultReceipt } from './giwa-vault';
 
 type Phase = 'idle' | 'checking' | 'blocked' | 'requesting' | 'waiting' | 'verifying' | 'ready' | 'minting' | 'approving' | 'depositing' | 'withdrawing' | 'success';
 type BoundProof = { proof: string; publicInputs: string[]; scope: string; amount: bigint; account: string; signerVariant: SignerVariant };
 type Balances = { wallet: bigint | null; deposited: bigint | null; total: bigint; allowance: bigint | null };
 /** What one press of Get test dKRW adds, unless the deposit needs more. */
 const TEST_KRW_AMOUNT = parseVaultAmount('100000');
-const timeout = async <T,>(promise: Promise<T>, ms = 30000): Promise<T> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try { return await Promise.race([promise, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The request timed out. Please try again.')), ms); })]); }
-  finally { clearTimeout(timer); }
-};
 
 export function useGiwaVault() {
   const [account, setAccount] = useState('');
@@ -45,14 +41,14 @@ export function useGiwaVault() {
     setAccount(pageWallet.current.account); setTestWallet(true);
   }
   const sdk = useRef<ProofportSDK | null>(null);
-  const rpc = useRef<JsonRpcProvider | null>(null);
+  const rpc = useRef<PatientProvider | null>(null);
   const version = useRef(0);
   const locked = useRef(false);
   const walletBusy = useRef(false);
   const readVersion = useRef(0);
   const walletVersion = useRef(0);
   const readProvider = useCallback(() => {
-    if (!rpc.current) rpc.current = new JsonRpcProvider(GIWA_RPC, GIWA_CHAIN_ID, { staticNetwork: true, cacheTimeout: -1 });
+    if (!rpc.current) rpc.current = new PatientProvider(GIWA_RPCS, GIWA_CHAIN_ID);
     return rpc.current;
   }, []);
   const vault = () => new Contract(VAULT_ADDRESS, VAULT_ABI, readProvider());
@@ -161,15 +157,10 @@ export function useGiwaVault() {
       const image = await client.generateQRCode(pending.deepLink, { width: 1080 });
       if (current !== version.current) return;
       setQr(image); setDeepLink(pending.deepLink); setPhase('waiting');
-      let result: RelayProofResult | undefined;
       // Every status that is not pending ends the wait — error, cancelled and
       // expired included — and settleRelayResult refuses one it does not know.
-      const expires = Date.now() + DEMO_PROOF_WAIT_MS;
-      while (current === version.current && Date.now() < expires) {
-        const update = await timeout(client.pollResult(pending.requestId));
-        if (!isPendingRelayStatus(update.status)) { result = update; break; }
-        await new Promise(resolve => setTimeout(resolve, 2000));
-      }
+      const relay = client;
+      const result = await awaitRelayAnswer(() => relay.pollResult(pending.requestId), update => isPendingRelayStatus(update.status), () => current === version.current, DEMO_PROOF_WAIT_MS);
       if (current !== version.current) return;
       if (!result) throw new Error('No answer came back from the relay. Please generate a new proof.');
       const outcome = settleRelayResult(result);
@@ -180,7 +171,7 @@ export function useGiwaVault() {
         signerVariant: response.signerVariant,
       };
       setPhase('verifying');
-      const valid = await timeout(vault().verifyEligibility(target, units, signerVariantArgument(bound.signerVariant), bound.proof, bound.publicInputs));
+      const valid = await keepAsking(() => vault().verifyEligibility(target, units, signerVariantArgument(bound.signerVariant), bound.proof, bound.publicInputs), () => current === version.current);
       if (current !== version.current) return;
       if (!valid) throw new Error('The Vault did not accept this proof.');
       setProof(bound); setPhase('ready'); setQr(''); setDeepLink('');

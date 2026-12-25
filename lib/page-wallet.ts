@@ -1,4 +1,5 @@
-import { Transaction, Wallet, getAddress, toQuantity, type Eip1193Provider } from 'ethers';
+import { Transaction, Wallet, getAddress, keccak256, toQuantity, type Eip1193Provider } from 'ethers';
+import { askRpc } from './patience';
 import type { WalletChain } from './wallet-connection';
 
 /**
@@ -40,10 +41,7 @@ export function createPageWallet(chain: WalletChain): PageWallet {
   let queue: Promise<unknown> = Promise.resolve();
 
   async function rpc(method: string, params: unknown = []): Promise<unknown> {
-    const response = await fetch(chain.rpcUrls[0], {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    });
-    const answer = await response.json() as { result?: unknown; error?: { code: number; message: string; data?: unknown } };
+    const answer = await askRpc<{ result?: unknown; error?: { code: number; message: string; data?: unknown } }>(chain.rpcUrls, { jsonrpc: '2.0', id: 1, method, params });
     if (answer.error) throw Object.assign(new Error(answer.error.message), { code: answer.error.code, data: answer.error.data });
     return answer.result;
   }
@@ -80,7 +78,12 @@ export function createPageWallet(chain: WalletChain): PageWallet {
     const nonce = Math.max(nextNonce, Number(count));
     const tx = Transaction.from({ type: 0, chainId, nonce, to: request.to, data: call.data, value, gasLimit, gasPrice });
     const signed = await wallet.signTransaction(tx);
-    const hash = await rpc('eth_sendRawTransaction', [signed]) as string;
+    const hash = keccak256(signed);
+    try { await rpc('eth_sendRawTransaction', [signed]); }
+    catch (cause) {
+      // A repeat of a send whose answer was lost is refused, though the transaction is on its way.
+      if (!await rpc('eth_getTransactionByHash', [hash]).catch(() => null)) throw cause;
+    }
     nextNonce = nonce + 1;
     return hash;
   }

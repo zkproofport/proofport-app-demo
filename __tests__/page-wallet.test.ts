@@ -58,6 +58,24 @@ describe("the page's own test wallet", () => {
     expect(asked.filter(name => name.startsWith('fee'))).toEqual([`fee 91342 ${wallet.account}`]);
     expect(sent.map(tx => [tx.nonce, tx.from, tx.to, tx.data, Number(tx.chainId)])).toEqual([[0, wallet.account, TO, '0x1234', 91342], [1, wallet.account, TO, '0x1234', 91342]]);
   });
+  it('a send whose answer was lost, and whose repeat is refused as known, counts as sent', async () => {
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    let sends = 0, known: string | null = null;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const body = JSON.parse(String(init!.body));
+      if (body.method === 'eth_sendRawTransaction') {
+        known = Transaction.from(body.params[0]).hash;
+        if (sends++ === 0) throw new TypeError('Load failed');
+        return { ok: true, json: async () => ({ error: { code: -32000, message: 'already known' } }) } as Response;
+      }
+      if (body.method === 'eth_getTransactionByHash') return { ok: true, json: async () => ({ result: body.params[0] === known ? { hash: known } : null }) } as Response;
+      return answer(url, init);
+    });
+    const wallet = createPageWallet(GIWA);
+    const hash = await wallet.request({ method: 'eth_sendTransaction', params: [{ to: TO }] });
+    expect(hash).toBe(known);
+    expect(sends).toBe(2);
+  });
   it('sends nothing when the fee is refused, and says why', async () => {
     feeStatus = 429;
     const wallet = createPageWallet(GIWA);

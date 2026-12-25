@@ -6,6 +6,7 @@
 #                                       against a local anvil node that can decrypt
 #   scripts/moa-local-e2e.sh browser    e2e/moa-sale-browser.test.ts: the built page in
 #                                       headless Chromium against a local fork of BSC testnet
+#   scripts/moa-local-e2e.sh browser -t 'iPhone'   more arguments go to vitest
 #
 # The browser part encrypts with the real testnet encryption service, for a
 # throwaway wallet made in the test, and reads the fork's state from
@@ -25,6 +26,7 @@ REPO=${REPO:-$(git rev-parse --show-toplevel)}
 DEMO="$REPO/proofport-app-demo"
 [[ -d "$DEMO/contracts" ]] || DEMO="$REPO"
 cd "$DEMO"
+shift || true
 [[ -d contracts/node_modules/@openzeppelin ]] || { echo "Run 'npm ci' in contracts/ first." >&2; exit 1; }
 LOGS=$(mktemp -d)
 echo "logs: $LOGS"
@@ -67,5 +69,5 @@ if [[ "$part" != contract ]]; then
   npx next start -p "$web" > "$LOGS/web.log" 2>&1 & pids+=($!)
   export MOA_E2E_SALE="$sale" MOA_E2E_URL="http://localhost:$web"
   wait_http "$MOA_E2E_URL" "${pids[${#pids[@]}-1]}" "$LOGS/web.log"
-  npx vitest run --config vitest.config.moa.mts e2e/moa-sale-browser.test.ts
+  npx vitest run --config vitest.config.moa.mts e2e/moa-sale-browser.test.ts "$@"
 fi

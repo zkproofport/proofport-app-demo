@@ -17,8 +17,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { chromium, devices, webkit, type Browser, type BrowserContext, type Page, type Route } from 'playwright-core';
-import { Contract, ContractFactory, JsonRpcProvider, Wallet, id, toBeHex } from 'ethers';
-import { BSC_TESTNET_RPC, MOA_SALE_ABI, buildMoaBuyAction, expectedMoaScope } from '../lib/moa-sale';
+import { Contract, ContractFactory, Interface, JsonRpcProvider, Wallet, id, toBeHex } from 'ethers';
+import { BSC_TESTNET_RPCS, MOA_SALE_ABI, buildMoaBuyAction, expectedMoaScope } from '../lib/moa-sale';
 import { variantVerifierAddress } from '../lib/verifier-deployments';
 import { moaResult } from '../__tests__/fixtures/moa';
 import { injectWallet } from './injected-wallet';
@@ -34,6 +34,9 @@ const constant = (name: string) => {
   if (!match) throw new Error(`No ${name} in DeployMoaSale.s.sol.`);
   return match[1];
 };
+
+const VERIFY_BUYER = new Interface(MOA_SALE_ABI).getFunction('verifyBuyer')!.selector.slice(2);
+const LOST_POLLS = Number(process.env.MOA_E2E_LOST_POLLS ?? 1);
 
 let browser: Browser;
 beforeAll(async () => {
@@ -54,7 +57,7 @@ const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 const json = (route: Route, body: unknown) => route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
 
 /** The relay as the page sees it: one request, answered as the phone would answer it. */
-async function answerAsThePhone(page: Page, asked: { inputs: any }[]) {
+async function answerAsThePhone(page: Page, asked: { inputs: any }[], lostPolls = 0) {
   await page.route('http://localhost:4001/**', async route => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
@@ -64,14 +67,17 @@ async function answerAsThePhone(page: Page, asked: { inputs: any }[]) {
       asked.push(request.postDataJSON());
       return json(route, { requestId: 'moa-e2e', status: 'pending', deepLink: 'zkproofport://proof-request?data=e2e', pollUrl: '/api/v1/proof/moa-e2e' });
     }
+    if (pathname === '/api/v1/proof/moa-e2e' && lostPolls-- > 0) return route.abort('connectionreset');
     if (pathname === '/api/v1/proof/moa-e2e') return json(route, moaResult(asked[0].inputs.scope, asked[0].inputs.action, 'moa-e2e', 'android'));
     return route.abort();
   });
 }
 
-async function useTheFork(context: BrowserContext) {
-  await context.route(`${BSC_TESTNET_RPC}/**`, async route => {
+/** `lose` names requests that get no answer at all, as when a phone froze the page or changed networks. */
+async function useTheFork(context: BrowserContext, lose: (body: string) => boolean = () => false) {
+  await context.route(url => BSC_TESTNET_RPCS.some(rpc => url.href.startsWith(rpc)), async route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (lose(route.request().postData() ?? '')) return;
     const answer = await fetch(rpcUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: route.request().postData() });
     return route.fulfill({ status: answer.status, headers: cors, contentType: 'application/json', body: await answer.text() });
   });
@@ -87,8 +93,10 @@ it.each(['iPhone 15', 'Pixel 7'])('on %s, with no wallet: proves, is told it is 
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(String(error)));
     const asked: { inputs: any }[] = [];
-    await answerAsThePhone(page, asked);
-    await useTheFork(context);
+    // Coming back from the app, the first answers are lost: one from the relay, one that checks the proof.
+    await answerAsThePhone(page, asked, LOST_POLLS);
+    let lost = 0;
+    await useTheFork(context, body => body.includes(VERIFY_BUYER) && lost++ === 0);
     const funded: string[] = [];
     await page.route('**/api/test-fee', async route => {
       const { chainId, address } = route.request().postDataJSON();

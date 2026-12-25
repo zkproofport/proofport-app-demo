@@ -6,6 +6,7 @@ import { createSDK, createVerifierSDK } from './sdk';
 import type { DemoDefinition } from './demo-catalog';
 import { buildDemoInputs, prepareDemoProof, verificationConditions, type DemoOptions, type VerificationConditions } from './demo-policy';
 import { cardScope } from './demo-scopes';
+import { whileAwake as deadline } from './patience';
 import { DEMO_PROOF_WAIT_MS, NO_RELAY_ANSWER_MESSAGE, isWaitTimeout, settleRelayResult } from './relay-outcome';
 
 /**
@@ -14,13 +15,6 @@ import { DEMO_PROOF_WAIT_MS, NO_RELAY_ANSWER_MESSAGE, isWaitTimeout, settleRelay
  */
 export type DemoPhase = 'idle' | 'requesting' | 'waiting' | 'received' | 'verifying' | 'verified' | 'error' | 'declined' | 'expired';
 export type VerificationMethod = 'onchain' | 'offchain';
-
-async function deadline<T>(operation: Promise<T>, milliseconds: number, message: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([operation, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), milliseconds); })]);
-  } finally { clearTimeout(timer); }
-}
 
 /** Keyed by outcome kind; settleRelayResult has already refused any status it does not name. */
 const ENDING_PHASE: Record<'cancelled' | 'expired', DemoPhase> = { cancelled: 'declined', expired: 'expired' };

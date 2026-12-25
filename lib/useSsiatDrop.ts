@@ -1,15 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserProvider, Contract, JsonRpcProvider, TypedDataEncoder, isAddress } from 'ethers';
-import { ProofportSDK, type RelayProofResult } from '@zkproofport-app/sdk';
+import { BrowserProvider, Contract, TypedDataEncoder, isAddress } from 'ethers';
+import { ProofportSDK } from '@zkproofport-app/sdk';
 import { getPinnedOprfKeyHash } from '@zkproofport-app/core';
 import { GIWA_CHAIN_ID } from './giwa-membership';
 import { DEMO_OPRF_DOMAIN, oprfEnvironmentForChain } from './oprf';
 import { signerVariantArgument } from './verifier-deployments';
 import { createSDK } from './sdk';
 import { activeWallet, openPageWallet, openWallet, startsOnPageWallet, watchWallet } from './wallet-connection';
-import { EXPLORER, GIWA_RPC, GIWA_WALLET_PARAMS, guardGiwaWalletProvider, waitForVaultReceipt } from './giwa-vault';
+import { EXPLORER, GIWA_RPCS, GIWA_WALLET_PARAMS, guardGiwaWalletProvider, waitForVaultReceipt } from './giwa-vault';
+import { awaitRelayAnswer, keepAsking, PatientProvider, whileAwake as timeout } from './patience';
 import { DEMO_PROOF_WAIT_MS, describeFailure, isPendingRelayStatus, settleRelayResult } from './relay-outcome';
 import {
   SSIAT_CIRCUIT, SSIAT_DROP_ABI, SSIAT_PROOF_ERRORS, SSIAT_SCOPE_PATTERN, buildSsiatClaimAction, expectedSsiatScope,
@@ -35,11 +36,6 @@ const REFRESH_AFTER_CLAIM_DELAY_MS = 1000;
 const STALE_WALLET = 'Wallet or network changed. Reconnect the recipient wallet and generate a new proof.';
 const BUSY: readonly SsiatPhase[] = ['requesting', 'waiting', 'verifying', 'claiming'];
 const TOKEN_ABI = ['function balanceOf(address) view returns (uint256)'];
-const timeout = async <T,>(promise: Promise<T>, ms = 30000): Promise<T> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try { return await Promise.race([promise, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The request timed out. Please try again.')), ms); })]); }
-  finally { clearTimeout(timer); }
-};
 
 /** The configured drop, or null with the reason; the tab renders a notice instead of guessing an address. */
 function configuredDrop(): { address: string; error: '' } | { address: null; error: string } {
@@ -69,14 +65,14 @@ export function useSsiatDrop() {
   }
   const drop = configuredDrop();
   const sdk = useRef<ProofportSDK | null>(null);
-  const rpc = useRef<JsonRpcProvider | null>(null);
+  const rpc = useRef<PatientProvider | null>(null);
   const version = useRef(0);
   const locked = useRef(false);
   const walletBusy = useRef(false);
   const readVersion = useRef(0);
   const walletVersion = useRef(0);
   const readProvider = useCallback(() => {
-    if (!rpc.current) rpc.current = new JsonRpcProvider(GIWA_RPC, GIWA_CHAIN_ID, { staticNetwork: true, cacheTimeout: -1 });
+    if (!rpc.current) rpc.current = new PatientProvider(GIWA_RPCS, GIWA_CHAIN_ID);
     return rpc.current;
   }, []);
   const contract = (address: string) => new Contract(address, SSIAT_DROP_ABI, readProvider());
@@ -201,13 +197,8 @@ export function useSsiatDrop() {
       if (current !== version.current) return;
       setQr(image); setDeepLink(pending.deepLink); setPhase('waiting');
       // Every status that is not pending ends the wait; settleRelayResult refuses one it does not know.
-      let result: RelayProofResult | undefined;
-      const expires = Date.now() + DEMO_PROOF_WAIT_MS;
-      while (current === version.current && Date.now() < expires) {
-        const update = await timeout(client.pollResult(pending.requestId));
-        if (!isPendingRelayStatus(update.status)) { result = update; break; }
-        await new Promise(resolve => setTimeout(resolve, 2000));
-      }
+      const relay = client;
+      const result = await awaitRelayAnswer(() => relay.pollResult(pending.requestId), update => isPendingRelayStatus(update.status), () => current === version.current, DEMO_PROOF_WAIT_MS);
       if (current !== version.current) return;
       if (!result) throw new Error('No answer came back from the relay. Please generate a new proof.');
       const outcome = settleRelayResult(result);
@@ -218,12 +209,12 @@ export function useSsiatDrop() {
       const bound = prepareSsiatClaimProof(outcome.result, pending.requestId, scope, oprfDomain, action);
       setQr(''); setDeepLink(''); setPhase('verifying');
       const reread = contract(address);
-      if (await timeout(reread.claimed(bound.nullifier))) {
+      if (await keepAsking(() => reread.claimed(bound.nullifier), () => current === version.current)) {
         if (current === version.current) setPhase('already-claimed');
         return;
       }
       if (current !== version.current) return;
-      const accepted = await timeout(reread.verifyClaim(recipient, signerVariantArgument(bound.signerVariant), bound.proof, bound.publicInputs));
+      const accepted = await keepAsking(() => reread.verifyClaim(recipient, signerVariantArgument(bound.signerVariant), bound.proof, bound.publicInputs), () => current === version.current);
       if (current !== version.current) return;
       if (accepted !== true) throw new Error('The drop did not accept this proof.');
       setProof({ ...bound, amount: claimAmount }); setPhase('ready');
